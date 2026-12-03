@@ -32,23 +32,62 @@ class MidiKeyboardService : Service() {
     private var openingId: Int? = null
     private var openingAt = 0L
     private var injector: IKeyInjectorService? = null
+    // "bound" means a bind request is outstanding, not that the remote service is ready.
     private var bound = false
+    private var retryBindAt = 0L
+    private val bindTimeout = Runnable {
+        if (bound && injector == null) {
+            bound = false
+            retryBindAt = SystemClock.elapsedRealtime() + 5_000L
+            MidiRuntime.service("Timeout iniciando o injetor Shizuku · tentando novamente")
+        }
+    }
     private var running = false
     private var lastSummary = ""
     private val keyEngine = MidiKeyEngine { injector }
 
     private val userArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(this, KeyboardInjectionUserService::class.java))
-            .daemon(false).tag("midi-qwerty-injector").version(3)
+            .daemon(false).tag("midi-qwerty-injector").processNameSuffix("midi_qwerty_injector").version(3)
     }
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
-            injector = IKeyInjectorService.Stub.asInterface(binder)
-            MidiRuntime.service("Shizuku conectado · saída QWERTY pronta")
+            handler.removeCallbacks(bindTimeout)
+            try {
+                if (!binder.isBinderAlive) error("Binder remoto já está encerrado")
+                val candidate = IKeyInjectorService.Stub.asInterface(binder)
+                    ?: error("Binder incompatível com IKeyInjectorService")
+                val uid = candidate.processUid
+                injector = candidate
+                bound = true
+                retryBindAt = 0L
+                MidiRuntime.service(if (uid == 0 || uid == 2000)
+                    "Shizuku conectado · saída QWERTY pronta (UID $uid)"
+                else "Injetor conectado, mas UID inesperado: $uid")
+            } catch (e: Exception) {
+                injector = null
+                bound = false
+                retryBindAt = SystemClock.elapsedRealtime() + 5_000L
+                MidiRuntime.service("Injetor iniciou, mas falhou na verificação: ${e.cause?.message ?: e.message}")
+            }
         }
         override fun onServiceDisconnected(name: ComponentName) {
+            handler.removeCallbacks(bindTimeout)
             keyEngine.releaseAll(); injector = null; bound = false
-            MidiRuntime.service("Shizuku desconectado · busca MIDI continua")
+            retryBindAt = SystemClock.elapsedRealtime() + 1_000L
+            MidiRuntime.service("Injetor Shizuku desconectado · reconectando")
+        }
+        override fun onBindingDied(name: ComponentName) {
+            handler.removeCallbacks(bindTimeout)
+            keyEngine.releaseAll(); injector = null; bound = false
+            retryBindAt = SystemClock.elapsedRealtime() + 3_000L
+            MidiRuntime.service("Vínculo Shizuku morreu · tentando reiniciar")
+        }
+        override fun onNullBinding(name: ComponentName) {
+            handler.removeCallbacks(bindTimeout)
+            injector = null; bound = false
+            retryBindAt = SystemClock.elapsedRealtime() + 5_000L
+            MidiRuntime.service("Shizuku retornou conexão vazia para o injetor")
         }
     }
     private val callback = object : MidiManager.DeviceCallback() {
@@ -126,13 +165,21 @@ class MidiKeyboardService : Service() {
 
     private fun bindInjector() {
         if (bound || injector != null) return
+        if (SystemClock.elapsedRealtime() < retryBindAt) return
         if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
             MidiRuntime.service("Busca MIDI ativa · conceda Shizuku para enviar QWERTY"); return
         }
         try {
-            Shizuku.bindUserService(userArgs, connection); bound = true
-            MidiRuntime.service("Conectando ao injetor Shizuku…")
-        } catch (e: Exception) { MidiRuntime.service("Falha no Shizuku: " + e.javaClass.simpleName) }
+            bound = true
+            MidiRuntime.service("Solicitando inicialização do injetor Shizuku…")
+            Shizuku.bindUserService(userArgs, connection)
+            handler.removeCallbacks(bindTimeout)
+            handler.postDelayed(bindTimeout, 15_000L)
+        } catch (e: Exception) {
+            bound = false
+            retryBindAt = SystemClock.elapsedRealtime() + 5_000L
+            MidiRuntime.service("Falha ao solicitar injetor: ${e.javaClass.simpleName}: ${e.message}")
+        }
     }
 
     // Polling every 1000 ms is deliberate: some USB-MIDI devices miss device callbacks.
@@ -202,7 +249,7 @@ class MidiKeyboardService : Service() {
     }
 
     override fun onDestroy() {
-        running = false; handler.removeCallbacks(scanLoop); closeMidi()
+        running = false; handler.removeCallbacks(scanLoop); handler.removeCallbacks(bindTimeout); closeMidi()
         manager?.unregisterDeviceCallback(callback)
         if (bound && Shizuku.pingBinder()) {
             try { Shizuku.unbindUserService(userArgs, connection, true) } catch (_: Exception) {}
