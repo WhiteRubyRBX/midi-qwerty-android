@@ -17,15 +17,27 @@ val generateLauncherIcon by tasks.registering {
         val foregroundDir = resRoot.resolve("drawable-nodpi").apply { mkdirs() }
         val xmlDir = resRoot.resolve("mipmap-anydpi-v26").apply { mkdirs() }
         val valuesDir = resRoot.resolve("values").apply { mkdirs() }
+
         mipmapDir.resolve("ic_launcher.jpg").writeBytes(imageBytes)
         foregroundDir.resolve("ic_launcher_foreground.jpg").writeBytes(imageBytes)
-        xmlDir.resolve("ic_launcher.xml").writeText(\"\"\"\n            <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n                <background android:drawable="@color/launcher_icon_background" />\n                <foreground android:drawable="@drawable/ic_launcher_foreground" />\n            </adaptive-icon>\n        \"\"\".trimIndent())
-        valuesDir.resolve("launcher_icon_colors.xml").writeText(\"\"\"\n            <resources><color name="launcher_icon_background">#F4F6F8</color></resources>\n        \"\"\".trimIndent())
+        xmlDir.resolve("ic_launcher.xml").writeText("""
+            <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+                <background android:drawable="@color/launcher_icon_background" />
+                <foreground android:drawable="@drawable/ic_launcher_foreground" />
+            </adaptive-icon>
+        """.trimIndent())
+        valuesDir.resolve("launcher_icon_colors.xml").writeText("""
+            <resources>
+                <color name="launcher_icon_background">#F4F6F8</color>
+            </resources>
+        """.trimIndent())
     }
 }
 
 android {
-    sourceSets.getByName("main").res.srcDir(generatedLauncherRes)\n\n    namespace = "com.whiteruby.midiqwerty"
+    sourceSets.getByName("main").res.srcDir(generatedLauncherRes)
+
+    namespace = "com.whiteruby.midiqwerty"
     compileSdk = 35
 
     defaultConfig {
@@ -66,7 +78,7 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
 
-// Generate the photo-based launcher resources from the checked-in base64 asset.
+// Launcher resources are generated from the checked-in photo, without triggering Actions on push.
 tasks.configureEach {
     if (name == "preBuild") dependsOn(generateLauncherIcon)
 }
