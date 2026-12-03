@@ -46,21 +46,24 @@ class MidiKeyEngine(private val injector: () -> IKeyInjectorService?) {
         MidiRuntime.event("Nota liberada: MIDI $note · ${key.label}")
     }
 
+    // Keep modifiers held for the complete key press, not just until KeyDown.
     private fun press(spec: KeySpec) {
         val modifier = spec.modifierKeyCode
         if (modifier != null) inject(modifier, true)
         inject(spec.keyCode, true)
-        if (modifier != null) inject(modifier, false)
     }
 
-    private fun release(spec: KeySpec) { inject(spec.keyCode, false) }
+    private fun release(spec: KeySpec) {
+        inject(spec.keyCode, false)
+        spec.modifierKeyCode?.let { inject(it, false) }
+    }
 
     private fun tap(spec: KeySpec) {
         val modifier = spec.modifierKeyCode
         if (modifier != null) inject(modifier, true)
         inject(spec.keyCode, true)
-        if (modifier != null) inject(modifier, false)
         inject(spec.keyCode, false)
+        if (modifier != null) inject(modifier, false)
     }
 
     private fun inject(code: Int, down: Boolean) {
