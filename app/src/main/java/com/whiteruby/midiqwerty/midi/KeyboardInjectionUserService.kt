@@ -1,6 +1,7 @@
 package com.whiteruby.midiqwerty.midi
 import android.os.SystemClock
 import android.view.InputDevice
+import android.view.KeyCharacterMap
 import android.view.InputEvent
 import android.view.KeyEvent
 import com.whiteruby.midiqwerty.ipc.IKeyInjectorService
@@ -24,7 +25,7 @@ class KeyboardInjectionUserService : IKeyInjectorService.Stub() {
         val downTime = if (down) now else (downTimes[keyCode] ?: now)
         val event = KeyEvent(
             downTime, now, if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP,
-            keyCode, 0, metaState, KeyEvent.VIRTUAL_KEYBOARD, 0,
+            keyCode, 0, metaState, KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
             KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD
         )
         return try {
@@ -34,7 +35,7 @@ class KeyboardInjectionUserService : IKeyInjectorService.Stub() {
             accepted
         } catch (e: Exception) {
             val cause = e.cause ?: e
-            throw IllegalStateException("InputManager.injectInputEvent falhou: \${cause.javaClass.simpleName}: \${cause.message}", cause)
+            throw IllegalStateException("InputManager.injectInputEvent falhou: ${cause.javaClass.simpleName}: ${cause.message}", cause)
         }
     }
 
