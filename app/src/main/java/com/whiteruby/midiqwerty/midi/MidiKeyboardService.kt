@@ -36,6 +36,7 @@ class MidiKeyboardService : Service() {
     private var bound = false
     private var running = false
     private var lastSummary = ""
+    private val keyEngine = MidiKeyEngine { injector }
 
     private val userArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(this, KeyboardInjectionUserService::class.java))
@@ -44,11 +45,10 @@ class MidiKeyboardService : Service() {
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             injector = IKeyInjectorService.Stub.asInterface(binder)
-            engine = MidiKeyEngine { injector }
             MidiRuntime.service("Shizuku conectado · saída QWERTY pronta")
         }
         override fun onServiceDisconnected(name: ComponentName) {
-            engine?.releaseAll(); injector = null; engine = null; bound = false
+            keyEngine.releaseAll(); injector = null; bound = false
             MidiRuntime.service("Shizuku desconectado · busca MIDI continua")
         }
     }
@@ -68,6 +68,7 @@ class MidiKeyboardService : Service() {
     private val scanLoop = object : Runnable {
         override fun run() {
             if (!running) return
+            bindInjector()
             scan()
             handler.postDelayed(this, 1_000L)
         }
@@ -79,9 +80,18 @@ class MidiKeyboardService : Service() {
     }
     private val parser = MidiParser { status, d1, d2 ->
         when (status and 0xF0) {
-            0x90 -> engine?.noteOn(d1, d2)
-            0x80 -> engine?.noteOff(d1)
-            0xB0 -> if (d1 == 64) engine?.setSustain(d2)
+            0x90 -> {
+                MidiRuntime.event("MIDI RX · Note On · nota $d1 · velocity $d2")
+                keyEngine.noteOn(d1, d2)
+            }
+            0x80 -> {
+                MidiRuntime.event("MIDI RX · Note Off · nota $d1")
+                keyEngine.noteOff(d1)
+            }
+            0xB0 -> if (d1 == 64) {
+                MidiRuntime.event("MIDI RX · Sustain CC64 · valor $d2")
+                keyEngine.setSustain(d2)
+            }
         }
     }
 
@@ -185,7 +195,7 @@ class MidiKeyboardService : Service() {
         info.properties.getString(MidiDeviceInfo.PROPERTY_NAME) ?: "MIDI " + info.id
 
     private fun closeMidi() {
-        engine?.releaseAll()
+        keyEngine.releaseAll()
         try { output?.disconnect(receiver) } catch (_: Exception) {}
         try { output?.close() } catch (_: Exception) {}
         try { device?.close() } catch (_: Exception) {}
@@ -198,7 +208,7 @@ class MidiKeyboardService : Service() {
         if (bound && Shizuku.pingBinder()) {
             try { Shizuku.unbindUserService(userArgs, connection, true) } catch (_: Exception) {}
         }
-        bound = false; MidiRuntime.service("Parado"); MidiRuntime.midi("Busca MIDI parada")
+        bound = false; keyEngine.releaseAll(); MidiRuntime.service("Parado"); MidiRuntime.midi("Busca MIDI parada")
         super.onDestroy()
     }
     override fun onBind(intent: Intent?): IBinder? = null

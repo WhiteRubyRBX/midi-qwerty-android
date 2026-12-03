@@ -12,45 +12,68 @@ class MidiKeyEngine(private val injector: () -> IKeyInjectorService?) {
         if (velocity <= 0) { noteOff(note); return }
         releaseNote(note)
         val key = KeyMapping.forMidiNote(note)
-        if (key == null) { MidiRuntime.event("Nota MIDI " + note + " fora do mapa (21–108)"); return }
+        if (key == null) { MidiRuntime.event("Nota MIDI $note fora do mapa (21–108)"); return }
         tap(KeyMapping.forVelocity(velocity))
         active[note] = key
         val count = held[key] ?: 0
         held[key] = count + 1
-        if (count == 0) send(key, true)
-        MidiRuntime.event("MIDI " + note + " → " + key.label + " · velocity " + velocity)
+        if (count == 0) press(key)
+        MidiRuntime.event("Nota recebida: MIDI $note → \${key.label} · velocity $velocity")
     }
 
     @Synchronized fun noteOff(note: Int) { releaseNote(note) }
 
-    // Original desktop behavior: CC64 presses/releases Virtual Piano's spacebar.
     @Synchronized fun setSustain(value: Int) {
         val down = value >= 64
         if (down == sustain) return
         sustain = down
-        send(KeySpec(KeyEvent.KEYCODE_SPACE, 0, ' '), down)
+        val space = KeySpec(KeyEvent.KEYCODE_SPACE, null, ' ')
+        if (down) press(space) else release(space)
         MidiRuntime.event(if (down) "Sustain · espaço pressionado" else "Sustain · espaço liberado")
     }
 
     @Synchronized fun releaseAll() {
-        held.keys.toList().forEach { send(it, false) }
+        held.keys.toList().forEach { release(it) }
         held.clear(); active.clear()
-        if (sustain) send(KeySpec(KeyEvent.KEYCODE_SPACE, 0, ' '), false)
+        if (sustain) release(KeySpec(KeyEvent.KEYCODE_SPACE, null, ' '))
         sustain = false
     }
 
     private fun releaseNote(note: Int) {
         val key = active.remove(note) ?: return
         val count = (held[key] ?: 1) - 1
-        if (count <= 0) { held.remove(key); send(key, false) } else held[key] = count
-        MidiRuntime.event("MIDI " + note + " liberada · " + key.label)
+        if (count <= 0) { held.remove(key); release(key) } else held[key] = count
+        MidiRuntime.event("Nota liberada: MIDI $note · \${key.label}")
     }
 
-    private fun tap(key: KeySpec) { send(key, true); send(key, false) }
-    private fun send(key: KeySpec, down: Boolean) {
+    private fun press(spec: KeySpec) {
+        val modifier = spec.modifierKeyCode
+        if (modifier != null) inject(modifier, true)
+        inject(spec.keyCode, true)
+        if (modifier != null) inject(modifier, false)
+    }
+
+    private fun release(spec: KeySpec) { inject(spec.keyCode, false) }
+
+    private fun tap(spec: KeySpec) {
+        val modifier = spec.modifierKeyCode
+        if (modifier != null) inject(modifier, true)
+        inject(spec.keyCode, true)
+        if (modifier != null) inject(modifier, false)
+        inject(spec.keyCode, false)
+    }
+
+    private fun inject(code: Int, down: Boolean) {
         try {
-            val ok = injector()?.injectKey(key.keyCode, down, key.metaState, SystemClock.uptimeMillis()) ?: false
-            if (!ok) MidiRuntime.service("Injetor recusou a tecla · confira Shizuku")
-        } catch (e: Exception) { MidiRuntime.service("Falha ao enviar tecla: " + e.javaClass.simpleName) }
+            val service = injector()
+            if (service == null) {
+                MidiRuntime.service("Nota recebida, mas Shizuku/injetor não está conectado")
+                return
+            }
+            val accepted = service.injectKey(code, down, 0, SystemClock.uptimeMillis())
+            if (!accepted) MidiRuntime.service("Android recusou KeyEvent $code (\${if (down) "DOWN" else "UP"})")
+        } catch (e: Exception) {
+            MidiRuntime.service("Erro injetando tecla: \${e.cause?.javaClass?.simpleName ?: e.javaClass.simpleName}: \${e.cause?.message ?: e.message}")
+        }
     }
 }
