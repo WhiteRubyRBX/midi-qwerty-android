@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.hardware.usb.UsbManager
 import android.media.midi.MidiDevice
 import android.media.midi.MidiDeviceInfo
 import android.media.midi.MidiManager
@@ -18,197 +19,181 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import com.whiteruby.midiqwerty.ipc.IKeyInjectorService
 import rikka.shizuku.Shizuku
 
 class MidiKeyboardService : Service() {
     private val channelId = "midi_qwerty_running"
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private var midiManager: MidiManager? = null
-    private var midiDevice: MidiDevice? = null
-    private var midiOutput: MidiOutputPort? = null
-    private var openingDeviceId: Int? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var manager: MidiManager? = null
+    private var device: MidiDevice? = null
+    private var output: MidiOutputPort? = null
+    private var openingId: Int? = null
+    private var openingAt = 0L
     private var injector: IKeyInjectorService? = null
     private var engine: MidiKeyEngine? = null
-    private var userServiceBound = false
+    private var bound = false
+    private var running = false
+    private var lastSummary = ""
 
-    private val userServiceArgs by lazy {
+    private val userArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(this, KeyboardInjectionUserService::class.java))
-            .daemon(false).tag("midi-qwerty-key-injector").version(1)
+            .daemon(false).tag("midi-qwerty-injector").version(3)
     }
-
-    private val userServiceConnection = object : ServiceConnection {
+    private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             injector = IKeyInjectorService.Stub.asInterface(binder)
-            engine = MidiKeyEngine(
-                injector = { injector },
-                baseNote = { getSharedPreferences("midi-qwerty", MODE_PRIVATE).getInt("base_note", 48) }
-            )
-            MidiRuntime.service("Shizuku conectado · conversão pronta")
+            engine = MidiKeyEngine { injector }
+            MidiRuntime.service("Shizuku conectado · saída QWERTY pronta")
         }
-
         override fun onServiceDisconnected(name: ComponentName) {
-            engine?.releaseAll()
-            injector = null
-            engine = null
-            userServiceBound = false
-            MidiRuntime.service("Shizuku desconectado")
+            engine?.releaseAll(); injector = null; engine = null; bound = false
+            MidiRuntime.service("Shizuku desconectado · busca MIDI continua")
         }
     }
-
-    private val midiDeviceCallback = object : MidiManager.DeviceCallback() {
+    private val callback = object : MidiManager.DeviceCallback() {
         override fun onDeviceAdded(info: MidiDeviceInfo) {
-            if (info.type == MidiDeviceInfo.TYPE_USB) {
-                MidiRuntime.midi("Piano USB detectado. Abrindo conexão…")
-                connectMidiInput()
-            }
+            MidiRuntime.midi("MIDI anunciado: " + name(info) + " · verificando porta")
+            scan()
         }
-
         override fun onDeviceRemoved(info: MidiDeviceInfo) {
-            if (midiDevice?.info?.id == info.id || openingDeviceId == info.id) {
-                closeMidiConnection()
-                MidiRuntime.midi("Piano desconectado")
-                connectMidiInput()
+            if (device?.info?.id == info.id || openingId == info.id) {
+                closeMidi()
+                MidiRuntime.midi("Piano desconectado · procurando novamente")
             }
+            scan()
         }
     }
-
+    private val scanLoop = object : Runnable {
+        override fun run() {
+            if (!running) return
+            scan()
+            handler.postDelayed(this, 1_000L)
+        }
+    }
     private val receiver = object : MidiReceiver() {
         override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
             parser.feed(msg, offset, count)
         }
     }
-
-    private val parser = MidiParser { status, data1, data2 ->
+    private val parser = MidiParser { status, d1, d2 ->
         when (status and 0xF0) {
-            0x90 -> engine?.noteOn(data1, data2)
-            0x80 -> engine?.noteOff(data1)
-            0xB0 -> if (data1 == 64) engine?.setSustain(data2)
+            0x90 -> engine?.noteOn(d1, d2)
+            0x80 -> engine?.noteOff(d1)
+            0xB0 -> if (d1 == 64) engine?.setSustain(d2)
         }
     }
 
     override fun onCreate() {
         super.onCreate()
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(
-            channelId, "MIDI para QWERTY", NotificationManager.IMPORTANCE_LOW
-        ))
+        running = true
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(channelId, "MIDI para QWERTY", NotificationManager.IMPORTANCE_LOW)
+        )
         val notification = Notification.Builder(this, channelId)
             .setContentTitle("midi-qwerty :3")
-            .setContentText("Procurando piano MIDI conectado")
+            .setContentText("Procurando piano MIDI a cada segundo")
             .setSmallIcon(android.R.drawable.ic_media_play).setOngoing(true).build()
-        if (Build.VERSION.SDK_INT >= 29) startForeground(
-            41, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-        ) else startForeground(41, notification)
-
-        // MIDI discovery must not depend on Shizuku being available.
-        midiManager = getSystemService(MidiManager::class.java)
-        midiManager?.registerDeviceCallback(midiDeviceCallback, mainHandler)
-        connectMidiInput()
+        if (Build.VERSION.SDK_INT >= 29) startForeground(41, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        else startForeground(41, notification)
+        manager = getSystemService(MidiManager::class.java)
+        manager?.registerDeviceCallback(callback, handler)
         bindInjector()
+        scan()
+        handler.postDelayed(scanLoop, 1_000L)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Allows a later tap on Start to retry Shizuku binding without restarting the service.
-        bindInjector()
-        if (midiDevice == null) connectMidiInput()
-        return START_STICKY
+        bindInjector(); scan(); return START_STICKY
     }
 
     private fun bindInjector() {
-        if (userServiceBound || injector != null) return
-        if (!Shizuku.pingBinder() ||
-            Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-            MidiRuntime.service("Piano pode ser detectado; Shizuku é necessário para enviar teclas")
-            return
+        if (bound || injector != null) return
+        if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+            MidiRuntime.service("Busca MIDI ativa · conceda Shizuku para enviar QWERTY"); return
         }
         try {
-            Shizuku.bindUserService(userServiceArgs, userServiceConnection)
-            userServiceBound = true
-            MidiRuntime.service("Conectando ao Shizuku…")
-        } catch (e: Exception) {
-            MidiRuntime.service("Falha no injetor: ${e.javaClass.simpleName}")
-        }
+            Shizuku.bindUserService(userArgs, connection); bound = true
+            MidiRuntime.service("Conectando ao injetor Shizuku…")
+        } catch (e: Exception) { MidiRuntime.service("Falha no Shizuku: " + e.javaClass.simpleName) }
     }
 
-    private fun connectMidiInput() {
-        val manager = midiManager ?: run {
-            MidiRuntime.midi("Serviço MIDI indisponível neste Android")
+    // Polling every 1000 ms is deliberate: some USB-MIDI devices miss device callbacks.
+    private fun scan() {
+        if (!running || device != null) return
+        val midi = manager ?: run { MidiRuntime.midi("Serviço MIDI do Android indisponível"); return }
+        if (openingId != null) {
+            if (SystemClock.elapsedRealtime() - openingAt < 5_000L) return
+            openingId = null; openingAt = 0L
+            MidiRuntime.midi("Timeout abrindo MIDI · nova tentativa")
+        }
+        val devices = midi.devices.filter { it.outputPortCount > 0 }
+            .sortedBy { if (it.type == MidiDeviceInfo.TYPE_USB) 0 else 1 }
+        if (devices.isEmpty()) {
+            val usb = getSystemService(UsbManager::class.java)?.deviceList?.values.orEmpty()
+            val raw = usb.joinToString { it.deviceName + " (VID " + it.vendorId.toString(16) + " / PID " + it.productId.toString(16) + ")" }
+            val status = if (raw.isNotBlank()) "USB detectado, mas sem porta MIDI Android: " + raw
+                else "Nenhum MIDI/USB detectado · confira cabo OTG e alimentação do piano"
+            if (status != lastSummary) { MidiRuntime.midi(status); lastSummary = status }
             return
         }
-        if (midiDevice != null || openingDeviceId != null) return
-
-        val candidates = manager.devices.filter {
-            it.type == MidiDeviceInfo.TYPE_USB && it.outputPortCount > 0
-        }
-        if (candidates.isEmpty()) {
-            MidiRuntime.midi("Nenhum piano USB MIDI encontrado. Conecte o piano via USB-OTG.")
-            return
-        }
-
-        openNextCandidate(candidates, 0)
+        val summary = devices.joinToString { name(it) + " · " + it.outputPortCount + " porta(s)" }
+        if (summary != lastSummary) { MidiRuntime.midi("MIDI encontrado: " + summary + " · abrindo"); lastSummary = summary }
+        openNext(devices, 0)
     }
 
-    private fun openNextCandidate(candidates: List<MidiDeviceInfo>, index: Int) {
-        if (index >= candidates.size) {
-            openingDeviceId = null
-            MidiRuntime.midi("Não foi possível abrir a entrada MIDI. Reconecte o cabo USB-OTG.")
+    private fun openNext(devices: List<MidiDeviceInfo>, index: Int) {
+        if (!running || device != null) return
+        if (index >= devices.size) {
+            openingId = null; openingAt = 0L
+            MidiRuntime.midi("Dispositivo listado, mas não abriu · nova tentativa em 1 s")
             return
         }
-        val candidate = candidates[index]
-        openingDeviceId = candidate.id
-        managerOpen(candidate) { device ->
-            if (device == null) {
-                openingDeviceId = null
-                openNextCandidate(candidates, index + 1)
-                return@managerOpen
+        val info = devices[index]
+        openingId = info.id; openingAt = SystemClock.elapsedRealtime()
+        manager?.openDevice(info, { opened ->
+            if (!running || openingId != info.id) { opened?.close(); return@openDevice }
+            if (opened == null) {
+                openingId = null; openingAt = 0L; openNext(devices, index + 1); return@openDevice
             }
-            val port = device.openOutputPort(0)
+            val port = try { opened.openOutputPort(0) } catch (_: Exception) { null }
             if (port == null) {
-                device.close()
-                openingDeviceId = null
-                openNextCandidate(candidates, index + 1)
-                return@managerOpen
+                opened.close(); openingId = null; openingAt = 0L
+                openNext(devices, index + 1); return@openDevice
             }
-            midiDevice = device
-            midiOutput = port
-            openingDeviceId = null
-            port.connect(receiver)
-            val name = candidate.properties.getString(MidiDeviceInfo.PROPERTY_NAME) ?: "Piano MIDI"
-            MidiRuntime.midi("Conectado: $name")
-            MidiRuntime.service(if (injector != null) "Conversão ativa" else "Piano conectado · aguardando Shizuku")
-        }
+            try {
+                port.connect(receiver)
+                device = opened; output = port; openingId = null; openingAt = 0L
+                MidiRuntime.midi("CONECTADO · " + name(info) + " · porta MIDI 1")
+                MidiRuntime.service(if (injector != null) "Piano conectado · QWERTY ativo" else "Piano conectado · aguardando Shizuku")
+                lastSummary = name(info)
+            } catch (e: Exception) {
+                port.close(); opened.close(); openingId = null; openingAt = 0L
+                MidiRuntime.midi("Erro na porta MIDI: " + e.javaClass.simpleName)
+            }
+        }, handler)
     }
 
-    private fun managerOpen(info: MidiDeviceInfo, callback: (MidiDevice?) -> Unit) {
-        midiManager?.openDevice(info, callback, mainHandler) ?: callback(null)
-    }
+    private fun name(info: MidiDeviceInfo): String =
+        info.properties.getString(MidiDeviceInfo.PROPERTY_NAME) ?: "MIDI " + info.id
 
-    private fun closeMidiConnection() {
+    private fun closeMidi() {
         engine?.releaseAll()
-        try {
-            midiOutput?.disconnect(receiver)
-            midiOutput?.close()
-            midiDevice?.close()
-        } catch (_: Exception) {
-        }
-        midiOutput = null
-        midiDevice = null
-        openingDeviceId = null
+        try { output?.disconnect(receiver) } catch (_: Exception) {}
+        try { output?.close() } catch (_: Exception) {}
+        try { device?.close() } catch (_: Exception) {}
+        output = null; device = null; openingId = null; openingAt = 0L
     }
 
     override fun onDestroy() {
-        engine?.releaseAll()
-        closeMidiConnection()
-        midiManager?.unregisterDeviceCallback(midiDeviceCallback)
-        if (userServiceBound && Shizuku.pingBinder()) {
-            try { Shizuku.unbindUserService(userServiceArgs, userServiceConnection, true) } catch (_: Exception) {}
+        running = false; handler.removeCallbacks(scanLoop); closeMidi()
+        manager?.unregisterDeviceCallback(callback)
+        if (bound && Shizuku.pingBinder()) {
+            try { Shizuku.unbindUserService(userArgs, connection, true) } catch (_: Exception) {}
         }
-        userServiceBound = false
-        MidiRuntime.service("Parado")
-        MidiRuntime.midi("Nenhum piano MIDI detectado")
+        bound = false; MidiRuntime.service("Parado"); MidiRuntime.midi("Busca MIDI parada")
         super.onDestroy()
     }
-
     override fun onBind(intent: Intent?): IBinder? = null
 }

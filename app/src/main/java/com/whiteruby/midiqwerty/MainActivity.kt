@@ -15,10 +15,12 @@ class MainActivity : ComponentActivity() {
     private val requestCode = 4107
     private val permissionListener = Shizuku.OnRequestPermissionResultListener { code, result ->
         if (code == requestCode) {
-            if (result == PackageManager.PERMISSION_GRANTED) startMidiService()
-            else {
+            if (result == PackageManager.PERMISSION_GRANTED) {
                 startMidiService()
-                Toast.makeText(this, "Piano detectável; conceda Shizuku para enviar teclas.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Shizuku autorizado · QWERTY ativado.", Toast.LENGTH_SHORT).show()
+            } else {
+                startMidiService()
+                Toast.makeText(this, "Busca MIDI ativa; saída QWERTY exige Shizuku.", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -34,40 +36,31 @@ class MainActivity : ComponentActivity() {
                     startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(
                         "https://github.com/rushiranpise/Shizuku-Next/releases"
                     )))
-                },
-                onBaseNoteChanged = { value ->
-                    getSharedPreferences("midi-qwerty", MODE_PRIVATE).edit()
-                        .putInt("base_note", value).apply()
-                },
-                initialBaseNote = getSharedPreferences("midi-qwerty", MODE_PRIVATE)
-                    .getInt("base_note", 48)
+                }
             )
         }
+        // Start MIDI discovery immediately; it does not require Shizuku.
+        startMidiService()
     }
 
     private fun requestShizukuAndStart() {
         if (!Shizuku.pingBinder()) {
             startMidiService()
-            Toast.makeText(this, "Busca MIDI iniciada. Inicie o Shizuku-Next para habilitar as teclas QWERTY.", Toast.LENGTH_LONG).show()
-            return
-        }
-        if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) startMidiService()
-        else {
+            Toast.makeText(this, "Busca do piano ativa. Inicie Shizuku-Next para enviar teclas.", Toast.LENGTH_LONG).show()
+        } else if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+            startMidiService()
+        } else {
             Shizuku.addRequestPermissionResultListener(permissionListener)
             Shizuku.requestPermission(requestCode)
         }
     }
 
     private fun startMidiService() {
-        val intent = Intent(this, MidiKeyboardService::class.java)
-        startForegroundService(intent)
-        Toast.makeText(this, "Busca do piano MIDI iniciada.", Toast.LENGTH_SHORT).show()
+        startForegroundService(Intent(this, MidiKeyboardService::class.java))
     }
-
     private fun stopMidiService() {
         stopService(Intent(this, MidiKeyboardService::class.java))
     }
-
     override fun onDestroy() {
         Shizuku.removeRequestPermissionResultListener(permissionListener)
         super.onDestroy()
