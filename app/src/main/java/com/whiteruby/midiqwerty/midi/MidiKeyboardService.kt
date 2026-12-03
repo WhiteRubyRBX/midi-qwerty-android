@@ -95,8 +95,15 @@ class MidiKeyboardService : Service() {
             .setContentTitle("midi-qwerty :3")
             .setContentText("Procurando piano MIDI a cada segundo")
             .setSmallIcon(android.R.drawable.ic_media_play).setOngoing(true).build()
-        if (Build.VERSION.SDK_INT >= 29) startForeground(41, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-        else startForeground(41, notification)
+        when {
+            Build.VERSION.SDK_INT >= 34 -> startForeground(
+                41, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            )
+            Build.VERSION.SDK_INT >= 29 -> startForeground(
+                41, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            )
+            else -> startForeground(41, notification)
+        }
         manager = getSystemService(MidiManager::class.java)
         manager?.registerDeviceCallback(callback, handler)
         bindInjector()
