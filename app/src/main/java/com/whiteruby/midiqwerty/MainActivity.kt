@@ -16,7 +16,10 @@ class MainActivity : ComponentActivity() {
     private val permissionListener = Shizuku.OnRequestPermissionResultListener { code, result ->
         if (code == requestCode) {
             if (result == PackageManager.PERMISSION_GRANTED) startMidiService()
-            else Toast.makeText(this, "Permissão Shizuku negada.", Toast.LENGTH_LONG).show()
+            else {
+                startMidiService()
+                Toast.makeText(this, "Piano detectável; conceda Shizuku para enviar teclas.", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -44,7 +47,8 @@ class MainActivity : ComponentActivity() {
 
     private fun requestShizukuAndStart() {
         if (!Shizuku.pingBinder()) {
-            Toast.makeText(this, "Inicie o Shizuku-Next e tente novamente.", Toast.LENGTH_LONG).show()
+            startMidiService()
+            Toast.makeText(this, "Busca MIDI iniciada. Inicie o Shizuku-Next para habilitar as teclas QWERTY.", Toast.LENGTH_LONG).show()
             return
         }
         if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) startMidiService()
@@ -57,7 +61,7 @@ class MainActivity : ComponentActivity() {
     private fun startMidiService() {
         val intent = Intent(this, MidiKeyboardService::class.java)
         startForegroundService(intent)
-        Toast.makeText(this, "Conversão MIDI iniciada.", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Busca do piano MIDI iniciada.", Toast.LENGTH_SHORT).show()
     }
 
     private fun stopMidiService() {
