@@ -18,7 +18,7 @@ class MidiKeyEngine(private val injector: () -> IKeyInjectorService?) {
         val count = held[key] ?: 0
         held[key] = count + 1
         if (count == 0) press(key)
-        MidiRuntime.event("Nota recebida: MIDI $note → \${key.label} · velocity $velocity")
+        MidiRuntime.event("Nota recebida: MIDI $note → ${key.label} · velocity $velocity")
     }
 
     @Synchronized fun noteOff(note: Int) { releaseNote(note) }
@@ -43,7 +43,7 @@ class MidiKeyEngine(private val injector: () -> IKeyInjectorService?) {
         val key = active.remove(note) ?: return
         val count = (held[key] ?: 1) - 1
         if (count <= 0) { held.remove(key); release(key) } else held[key] = count
-        MidiRuntime.event("Nota liberada: MIDI $note · \${key.label}")
+        MidiRuntime.event("Nota liberada: MIDI $note · ${key.label}")
     }
 
     private fun press(spec: KeySpec) {
@@ -71,9 +71,9 @@ class MidiKeyEngine(private val injector: () -> IKeyInjectorService?) {
                 return
             }
             val accepted = service.injectKey(code, down, 0, SystemClock.uptimeMillis())
-            if (!accepted) MidiRuntime.service("Android recusou KeyEvent $code (\${if (down) "DOWN" else "UP"})")
+            if (!accepted) MidiRuntime.service("Android recusou KeyEvent $code (${if (down) "DOWN" else "UP"})")
         } catch (e: Exception) {
-            MidiRuntime.service("Erro injetando tecla: \${e.cause?.javaClass?.simpleName ?: e.javaClass.simpleName}: \${e.cause?.message ?: e.message}")
+            MidiRuntime.service("Erro injetando tecla: ${e.cause?.javaClass?.simpleName ?: e.javaClass.simpleName}: ${e.cause?.message ?: e.message}")
         }
     }
 }

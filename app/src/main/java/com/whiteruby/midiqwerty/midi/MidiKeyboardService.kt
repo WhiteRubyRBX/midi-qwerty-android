@@ -32,7 +32,6 @@ class MidiKeyboardService : Service() {
     private var openingId: Int? = null
     private var openingAt = 0L
     private var injector: IKeyInjectorService? = null
-    private var engine: MidiKeyEngine? = null
     private var bound = false
     private var running = false
     private var lastSummary = ""
