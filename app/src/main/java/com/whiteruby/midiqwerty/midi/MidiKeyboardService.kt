@@ -128,8 +128,7 @@ class MidiKeyboardService : Service() {
             openingId = null; openingAt = 0L
             MidiRuntime.midi("Timeout abrindo MIDI · nova tentativa")
         }
-        val devices = midi.devices.filter { it.outputPortCount > 0 }
-            .sortedBy { if (it.type == MidiDeviceInfo.TYPE_USB) 0 else 1 }
+        val devices = midi.devices.filter { it.type == MidiDeviceInfo.TYPE_USB && it.outputPortCount > 0 }
         if (devices.isEmpty()) {
             val usb = getSystemService(UsbManager::class.java)?.deviceList?.values.orEmpty()
             val raw = usb.joinToString { it.deviceName + " (VID " + it.vendorId.toString(16) + " / PID " + it.productId.toString(16) + ")" }

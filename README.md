@@ -35,3 +35,7 @@ O workflow `.github/workflows/android.yml` compila `app-debug.apk` em cada push 
 ## Launcher icon
 
 The Android launcher icon uses the paw photo supplied for this project. The image is stored in `app/src/main/res/` and is included in the APK at build time.
+
+## MIDI mapping reference
+
+The 88-note QWERTY layout, velocity buckets, and sustain behavior are ported from the public reference project [ArijanJ/miditoqwerty](https://github.com/ArijanJ/miditoqwerty), adapted to Android KeyEvents and Shizuku. USB discovery is restricted to USB MIDI devices so the app does not accidentally bind to an unrelated virtual/Bluetooth MIDI endpoint.
