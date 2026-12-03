@@ -31,3 +31,7 @@ O workflow `.github/workflows/android.yml` compila `app-debug.apk` em cada push 
 - Jetpack Compose / Material 3
 - Android MIDI API
 - Shizuku API
+
+## Launcher icon
+
+The Android launcher icon uses the paw photo supplied for this project. The image is stored in `app/src/main/res/` and is included in the APK at build time.
