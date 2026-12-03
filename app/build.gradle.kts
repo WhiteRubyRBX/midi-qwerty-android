@@ -4,39 +4,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val generatedLauncherRes = layout.buildDirectory.dir("generated/res/launcherIcon")
-
-val generateLauncherIcon by tasks.registering {
-    val encodedIcon = layout.projectDirectory.file("src/main/icon/ic_launcher.jpg.b64")
-    inputs.file(encodedIcon)
-    outputs.dir(generatedLauncherRes)
-    doLast {
-        val imageBytes = java.util.Base64.getDecoder().decode(encodedIcon.asFile.readText().trim())
-        val resRoot = generatedLauncherRes.get().asFile
-        val mipmapDir = resRoot.resolve("mipmap-nodpi").apply { mkdirs() }
-        val foregroundDir = resRoot.resolve("drawable-nodpi").apply { mkdirs() }
-        val xmlDir = resRoot.resolve("mipmap-anydpi-v26").apply { mkdirs() }
-        val valuesDir = resRoot.resolve("values").apply { mkdirs() }
-
-        mipmapDir.resolve("ic_launcher.jpg").writeBytes(imageBytes)
-        foregroundDir.resolve("ic_launcher_foreground.jpg").writeBytes(imageBytes)
-        xmlDir.resolve("ic_launcher.xml").writeText("""
-            <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-                <background android:drawable="@color/launcher_icon_background" />
-                <foreground android:drawable="@drawable/ic_launcher_foreground" />
-            </adaptive-icon>
-        """.trimIndent())
-        valuesDir.resolve("launcher_icon_colors.xml").writeText("""
-            <resources>
-                <color name="launcher_icon_background">#F4F6F8</color>
-            </resources>
-        """.trimIndent())
-    }
-}
-
 android {
-    sourceSets.getByName("main").res.srcDir(generatedLauncherRes)
-
     namespace = "com.whiteruby.midiqwerty"
     compileSdk = 35
 
@@ -76,9 +44,4 @@ dependencies {
     implementation("dev.rikka.shizuku:provider:13.1.5")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
-}
-
-// Launcher resources are generated from the checked-in photo, without triggering Actions on push.
-tasks.configureEach {
-    if (name == "preBuild") dependsOn(generateLauncherIcon)
 }
