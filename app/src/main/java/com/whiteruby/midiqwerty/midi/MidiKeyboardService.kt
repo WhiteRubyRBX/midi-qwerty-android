@@ -22,6 +22,7 @@ import android.os.Looper
 import android.os.SystemClock
 import com.whiteruby.midiqwerty.ipc.IKeyInjectorService
 import com.whiteruby.midiqwerty.injection.KeyboardInjector
+import com.whiteruby.midiqwerty.injection.ImeInputBridge
 import com.whiteruby.midiqwerty.injection.ShizukuKeyboardInjector
 import rikka.shizuku.Shizuku
 
@@ -167,6 +168,10 @@ class MidiKeyboardService : Service() {
     }
 
     private fun bindInjector() {
+        if (ImeInputBridge.isReady) {
+            MidiRuntime.service("IME conectado · saída MIDI ativa")
+            return
+        }
         if (bound || injector != null) return
         if (SystemClock.elapsedRealtime() < retryBindAt) return
         if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
@@ -236,7 +241,7 @@ class MidiKeyboardService : Service() {
                 port.connect(receiver)
                 device = opened; output = port; openingId = null; openingAt = 0L
                 MidiRuntime.midi("CONECTADO · " + name(info) + " · porta MIDI 1")
-                MidiRuntime.service(if (injector != null) "Piano conectado · QWERTY ativo" else "Piano conectado · aguardando Shizuku")
+                MidiRuntime.service(if (ImeInputBridge.isReady || injector != null) "Piano conectado · QWERTY ativo" else "Piano conectado · aguardando IME ou Shizuku")
                 lastSummary = name(info)
             } catch (e: Exception) {
                 port.close(); opened.close(); openingToken++; openingId = null; openingAt = 0L
