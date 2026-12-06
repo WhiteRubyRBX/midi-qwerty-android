@@ -1,6 +1,19 @@
 package com.whiteruby.midiqwerty.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import com.whiteruby.midiqwerty.midi.KeyMapping
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -36,6 +49,7 @@ fun MidiQwertyApp(
     val midi by MidiRuntime.midiStatus.collectAsState()
     val event by MidiRuntime.lastEvent.collectAsState()
     val connected = midi.startsWith("CONECTADO")
+    var testNote by remember { mutableIntStateOf(60) }
 
     MaterialTheme(
         colorScheme = lightColorScheme(
@@ -115,6 +129,23 @@ fun MidiQwertyApp(
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    SectionTitle("Teste de mapeamento")
+                    Panel {
+                        Text("Toque em uma tecla para ver a nota MIDI e a saída QWERTY. Este teste é visual: não envia teclas ao Roblox.",
+                            style = MaterialTheme.typography.bodySmall, color = Muted)
+                        PianoTestKeyboard(selectedNote = testNote, onNoteSelected = { testNote = it })
+                        val mapped = KeyMapping.forMidiNote(testNote)
+                        Text("Nota MIDI $testNote · ${noteName(testNote)}",
+                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text("Saída: ${mapped?.label ?: "Sem mapeamento"}",
+                            style = MaterialTheme.typography.headlineSmall, color = Accent,
+                            fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                        Text("Role horizontalmente para acessar as 88 teclas.",
+                            style = MaterialTheme.typography.labelSmall, color = Muted)
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     SectionTitle("Mapeamento")
                     Panel {
                         MappingLine("21–35", "Graves", "Ctrl + tecla")
@@ -166,7 +197,7 @@ fun MidiQwertyApp(
                 }
 
                 Text(
-                    "A busca por dispositivos MIDI continua em segundo plano enquanto o serviço estiver ativo.",
+                    "O serviço permanece ativo com uma notificação enquanto estiver ligado. Use Parar para encerrar a leitura MIDI.",
                     style = MaterialTheme.typography.labelSmall,
                     color = Muted
                 )
@@ -225,4 +256,58 @@ private fun MappingLine(range: String, title: String, detail: String) {
 @Composable
 private fun DividerLine() {
     HorizontalDivider(color = Line)
+}
+
+@Composable
+private fun PianoTestKeyboard(selectedNote: Int, onNoteSelected: (Int) -> Unit) {
+    val keyWidth = 22.dp
+    val keyHeight = 126.dp
+    val blackWidth = 13.dp
+    val density = LocalDensity.current
+    val keyWidthPx = with(density) { keyWidth.toPx() }
+    val keyHeightPx = with(density) { keyHeight.toPx() }
+    val blackWidthPx = with(density) { blackWidth.toPx() }
+    val blackHeightPx = keyHeightPx * 0.62f
+    fun isWhite(note: Int) = note % 12 !in setOf(1, 3, 6, 8, 10)
+    fun whiteBefore(note: Int) = (21 until note).count(::isWhite)
+    val width = keyWidth * 52
+    Canvas(Modifier.fillMaxWidth().height(keyHeight).horizontalScroll(rememberScrollState())
+        .width(width).pointerInput(keyWidthPx) {
+            detectTapGestures { point ->
+                var hit: Int? = null
+                for (note in 21..108) {
+                    if (isWhite(note)) continue
+                    val x = whiteBefore(note) * keyWidthPx - blackWidthPx / 2f
+                    if (point.x >= x && point.x <= x + blackWidthPx && point.y <= blackHeightPx) {
+                        hit = note
+                        break
+                    }
+                }
+                if (hit == null) {
+                    val index = (point.x / keyWidthPx).toInt().coerceIn(0, 51)
+                    hit = (21..108).firstOrNull { isWhite(it) && whiteBefore(it) == index }
+                }
+                hit?.let(onNoteSelected)
+            }
+        }) {
+        for (note in 21..108) {
+            if (!isWhite(note)) continue
+            val x = whiteBefore(note) * keyWidthPx
+            drawRect(if (note == selectedNote) Color(0xFF9BC9B6) else Color.White,
+                Offset(x, 0f), Size(keyWidthPx, keyHeightPx))
+            drawRect(Color(0xFFE1E6E6), Offset(x, 0f), Size(keyWidthPx, keyHeightPx),
+                style = Stroke(width = 1.dp.toPx()))
+        }
+        for (note in 21..108) {
+            if (isWhite(note)) continue
+            val x = whiteBefore(note) * keyWidthPx - blackWidthPx / 2f
+            drawRect(if (note == selectedNote) Color(0xFF356B72) else Color(0xFF263238),
+                Offset(x, 0f), Size(blackWidthPx, blackHeightPx))
+        }
+    }
+}
+
+private fun noteName(note: Int): String {
+    val names = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+    return names[note % 12] + (note / 12 - 1)
 }
