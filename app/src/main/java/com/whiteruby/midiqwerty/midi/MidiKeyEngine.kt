@@ -3,8 +3,13 @@ package com.whiteruby.midiqwerty.midi
 import android.os.SystemClock
 import android.view.KeyEvent
 import com.whiteruby.midiqwerty.injection.KeyboardInjector
+import com.whiteruby.midiqwerty.injection.ImeInputBridge
+import com.whiteruby.midiqwerty.injection.ImeKeyboardInjector
 
 class MidiKeyEngine(private val injector: () -> KeyboardInjector?) {
+    private val imeInjector = ImeKeyboardInjector()
+    private fun activeInjector(): KeyboardInjector? =
+        if (ImeInputBridge.isReady) imeInjector else injector()
     private val active = mutableMapOf<Int, KeySpec>()
     private val held = mutableMapOf<KeySpec, Int>()
     private val modifiers = ModifierManager(::inject)
@@ -33,7 +38,7 @@ class MidiKeyEngine(private val injector: () -> KeyboardInjector?) {
 
         val count = held[key] ?: 0
         if (count == 0 && !press(key)) {
-            MidiRuntime.event("Falha ao enviar ${key.label} · verifique o Shizuku")
+            MidiRuntime.event("Falha ao enviar ${key.label} · verifique o teclado IME ou o Shizuku")
             return
         }
 
@@ -113,9 +118,9 @@ class MidiKeyEngine(private val injector: () -> KeyboardInjector?) {
 
     private fun inject(code: Int, down: Boolean): Boolean {
         return try {
-            val service = injector()
+            val service = activeInjector()
             if (service == null) {
-                MidiRuntime.service("MIDI recebido, mas o injetor Shizuku não está conectado")
+                MidiRuntime.service("MIDI recebido, mas nenhum método de saída está pronto")
                 false
             } else {
                 val accepted = service.injectKey(code, down, 0, SystemClock.uptimeMillis())
