@@ -24,7 +24,7 @@ private val Ink = Color(0xFF20292D)
 private val Muted = Color(0xFF68757A)
 private val Accent = Color(0xFF356B72)
 private val Line = Color(0xFFE1E6E6)
-private val Panel = Color(0xFFFFFFFF)
+private val PanelColor = Color(0xFFFFFFFF)
 
 @Composable
 fun MidiQwertyApp(
@@ -43,7 +43,7 @@ fun MidiQwertyApp(
             onPrimary = Color.White,
             secondary = Color(0xFF557C80),
             background = Page,
-            surface = Panel,
+            surface = PanelColor,
             onSurface = Ink,
             onBackground = Ink
         )
@@ -180,7 +180,7 @@ private fun Panel(content: @Composable ColumnScope.() -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        color = Panel,
+        color = PanelColor,
         border = BorderStroke(1.dp, Line)
     ) {
         Column(
