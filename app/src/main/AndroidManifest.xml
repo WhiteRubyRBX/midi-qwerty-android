@@ -27,7 +27,7 @@
         <service
             android:name=".midi.MidiKeyboardService"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="connectedDevice|specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="USB MIDI device discovery and forwarding piano key events to the keyboard" />
