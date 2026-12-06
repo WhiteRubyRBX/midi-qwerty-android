@@ -21,6 +21,8 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import com.whiteruby.midiqwerty.ipc.IKeyInjectorService
+import com.whiteruby.midiqwerty.injection.KeyboardInjector
+import com.whiteruby.midiqwerty.injection.ShizukuKeyboardInjector
 import rikka.shizuku.Shizuku
 
 class MidiKeyboardService : Service() {
@@ -31,7 +33,7 @@ class MidiKeyboardService : Service() {
     private var output: MidiOutputPort? = null
     private var openingId: Int? = null
     private var openingAt = 0L
-    private var injector: IKeyInjectorService? = null
+    private var injector: KeyboardInjector? = null
     // "bound" means a bind request is outstanding, not that the remote service is ready.
     private var bound = false
     private var retryBindAt = 0L
@@ -55,10 +57,10 @@ class MidiKeyboardService : Service() {
             handler.removeCallbacks(bindTimeout)
             try {
                 if (!binder.isBinderAlive) error("Binder remoto já está encerrado")
-                val candidate = IKeyInjectorService.Stub.asInterface(binder)
+                val remote = IKeyInjectorService.Stub.asInterface(binder)
                     ?: error("Binder incompatível com IKeyInjectorService")
-                val uid = candidate.processUid
-                injector = candidate
+                val uid = remote.processUid
+                injector = ShizukuKeyboardInjector(remote)
                 bound = true
                 retryBindAt = 0L
                 MidiRuntime.service(if (uid == 0 || uid == 2000)
