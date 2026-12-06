@@ -2,6 +2,9 @@ name: Android APK
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feature/ime-input-connection
 
 permissions:
   contents: read
