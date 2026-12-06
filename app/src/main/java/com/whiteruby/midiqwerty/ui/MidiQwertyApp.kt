@@ -1,113 +1,228 @@
 package com.whiteruby.midiqwerty.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Keyboard
-import androidx.compose.material.icons.outlined.MusicNote
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Stop
-import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.whiteruby.midiqwerty.midi.MidiRuntime
 
-private val Ink = Color(0xFF20232A)
-private val Muted = Color(0xFF747B86)
-private val Canvas = Color(0xFFF4F6F7)
-private val Violet = Color(0xFF6556A5)
+private val Page = Color(0xFFF5F6F6)
+private val Ink = Color(0xFF20292D)
+private val Muted = Color(0xFF68757A)
+private val Accent = Color(0xFF356B72)
+private val Line = Color(0xFFE1E6E6)
+private val Panel = Color(0xFFFFFFFF)
 
 @Composable
-fun MidiQwertyApp(onStart: () -> Unit, onStop: () -> Unit, onOpenShizukuNext: () -> Unit) {
+fun MidiQwertyApp(
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+    onOpenShizukuNext: () -> Unit
+) {
     val service by MidiRuntime.serviceStatus.collectAsState()
     val midi by MidiRuntime.midiStatus.collectAsState()
     val event by MidiRuntime.lastEvent.collectAsState()
     val connected = midi.startsWith("CONECTADO")
-    MaterialTheme {
-        Surface(color = Canvas, modifier = Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("midi-qwerty :3", style = MaterialTheme.typography.headlineMedium,
-                        color = Ink, fontWeight = FontWeight.SemiBold)
-                    Text("PIANO MIDI  →  QWERTY", color = Muted, style = MaterialTheme.typography.labelSmall)
+
+    MaterialTheme(
+        colorScheme = lightColorScheme(
+            primary = Accent,
+            onPrimary = Color.White,
+            secondary = Color(0xFF557C80),
+            background = Page,
+            surface = Panel,
+            onSurface = Ink,
+            onBackground = Ink
+        )
+    ) {
+        Surface(color = Page, modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        "MIDI → QWERTY",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Ink
+                    )
+                    Text(
+                        "Entrada do piano, saída pelo teclado do Android.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Muted
+                    )
                 }
-                Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(
-                    containerColor = if (connected) Color(0xFFE4F0E8) else Color(0xFFE5EDF5))) {
-                    Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.Usb, null, tint = Violet)
-                            Text("  Conexão do piano", style = MaterialTheme.typography.titleMedium, color = Ink)
+
+                Panel {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
+                        Surface(
+                            modifier = Modifier.size(9.dp),
+                            shape = CircleShape,
+                            color = if (connected) Color(0xFF39845C) else Color(0xFFB18A45)
+                        ) {}
+                        Text(
+                            if (connected) "Piano conectado" else "Aguardando piano",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    Text(
+                        midi,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Muted
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = onStart,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("Ativar")
                         }
-                        Text(midi, color = Ink, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                        Text("Busca automática a cada 1 segundo enquanto o serviço estiver ativo.",
-                            color = Muted, style = MaterialTheme.typography.bodySmall)
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(onClick = onStart, modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.buttonColors(containerColor = Violet)) {
-                                Icon(Icons.Outlined.PlayArrow, null); Text("  Ativar QWERTY")
-                            }
-                            OutlinedButton(onClick = onStop, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Outlined.Stop, null); Text("  Parar")
-                            }
+                        OutlinedButton(
+                            onClick = onStop,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("Parar")
                         }
                     }
                 }
-                Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                    Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.Keyboard, null, tint = Violet)
-                            Text("  Mapeamento original · 88 teclas", style = MaterialTheme.typography.titleMedium, color = Ink)
+
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    SectionTitle("Mapeamento")
+                    Panel {
+                        MappingLine("21–35", "Graves", "Ctrl + tecla")
+                        DividerLine()
+                        MappingLine("36–96", "Região principal", "Sequência QWERTY")
+                        DividerLine()
+                        MappingLine("97–108", "Agudas", "Ctrl + tecla")
+                        DividerLine()
+                        MappingLine("Velocity", "Intensidade", "Alt + tecla")
+                        DividerLine()
+                        MappingLine("CC64", "Sustain", "Barra de espaço")
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    SectionTitle("Último evento MIDI")
+                    Panel {
+                        Text(
+                            event,
+                            color = Ink,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    SectionTitle("Saída QWERTY")
+                    Panel {
+                        Text(
+                            service,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Ink
+                        )
+                        Text(
+                            "O envio de teclas exige o Shizuku-Next com permissão concedida.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Muted
+                        )
+                        TextButton(
+                            onClick = onOpenShizukuNext,
+                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+                        ) {
+                            Text("Abrir Shizuku-Next")
                         }
-                        MappingLine("21–35", "Graves · Ctrl + tecla")
-                        MappingLine("36–96", "Região principal · sequência QWERTY")
-                        MappingLine("97–108", "Agudas · Ctrl + tecla")
-                        MappingLine("Velocity", "Alt + tecla conforme a velocidade MIDI")
-                        MappingLine("CC64", "Barra de espaço para sustain")
                     }
                 }
-                Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFECE8F5))) {
-                    Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.MusicNote, null, tint = Violet)
-                            Text("  Monitor MIDI", style = MaterialTheme.typography.titleMedium, color = Ink)
-                        }
-                        Text(event, color = Ink, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                        Text("Última nota recebida e tecla QWERTY correspondente.", color = Muted,
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFE5EDF5))) {
-                    Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Text("Saída de teclado", style = MaterialTheme.typography.titleMedium, color = Ink)
-                        Text(service, color = Ink)
-                        Text("Inicie o Shizuku-Next e conceda permissão para enviar teclas globalmente.",
-                            color = Muted, style = MaterialTheme.typography.bodySmall)
-                        OutlinedButton(onClick = onOpenShizukuNext) { Text("Abrir Shizuku-Next") }
-                    }
-                }
-                Text("Sem login · sem anúncios · sem blur de fundo", color = Muted,
-                    style = MaterialTheme.typography.labelSmall, modifier = Modifier.align(Alignment.CenterHorizontally))
+
+                Text(
+                    "A busca por dispositivos MIDI continua em segundo plano enquanto o serviço estiver ativo.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Muted
+                )
             }
         }
     }
 }
 
 @Composable
-private fun MappingLine(range: String, description: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Surface(shape = RoundedCornerShape(9.dp), color = Color(0xFFE4E0F0)) {
-            Text(range, Modifier.padding(horizontal = 9.dp, vertical = 6.dp), color = Ink,
-                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-        }
-        Text(description, color = Ink, style = MaterialTheme.typography.bodyMedium)
+private fun Panel(content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = Panel,
+        border = BorderStroke(1.dp, Line)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(11.dp),
+            content = content
+        )
     }
+}
+
+@Composable
+private fun SectionTitle(value: String) {
+    Text(
+        value,
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = Ink
+    )
+}
+
+@Composable
+private fun MappingLine(range: String, title: String, detail: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            range,
+            modifier = Modifier.width(76.dp),
+            color = Accent,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = Ink)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = Muted)
+        }
+    }
+}
+
+@Composable
+private fun DividerLine() {
+    HorizontalDivider(color = Line)
 }
