@@ -42,6 +42,7 @@ private val PanelColor = Color(0xFFFFFFFF)
 fun MidiQwertyApp(
     onStart: () -> Unit,
     onStop: () -> Unit,
+    onConfigureIme: () -> Unit,
     onOpenShizukuNext: () -> Unit
 ) {
     val service by MidiRuntime.serviceStatus.collectAsState()
@@ -174,6 +175,24 @@ fun MidiQwertyApp(
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    SectionTitle("Teclado IME experimental")
+                    Panel {
+                        Text(
+                            "Ative o MIDI-QWERTY nas configurações de teclado do Android e selecione-o como método de entrada. O envio só funciona enquanto houver uma conexão de entrada ativa, normalmente com o teclado aberto em um campo de texto.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Muted
+                        )
+                        OutlinedButton(
+                            onClick = onConfigureIme,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("Configurar teclado IME")
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     SectionTitle("Saída QWERTY")
                     Panel {
                         Text(
@@ -182,7 +201,7 @@ fun MidiQwertyApp(
                             color = Ink
                         )
                         Text(
-                            "O envio de teclas exige o Shizuku-Next com permissão concedida.",
+                            "O app prioriza o IME quando há uma conexão ativa. O Shizuku permanece como alternativa.",
                             style = MaterialTheme.typography.bodySmall,
                             color = Muted
                         )
