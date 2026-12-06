@@ -33,6 +33,7 @@ class MidiKeyboardService : Service() {
     private var output: MidiOutputPort? = null
     private var openingId: Int? = null
     private var openingAt = 0L
+    private var openingToken = 0L
     private var injector: KeyboardInjector? = null
     // "bound" means a bind request is outstanding, not that the remote service is ready.
     private var bound = false
@@ -190,6 +191,7 @@ class MidiKeyboardService : Service() {
         val midi = manager ?: run { MidiRuntime.midi("Serviço MIDI do Android indisponível"); return }
         if (openingId != null) {
             if (SystemClock.elapsedRealtime() - openingAt < 5_000L) return
+            openingToken++
             openingId = null; openingAt = 0L
             MidiRuntime.midi("Timeout abrindo MIDI · nova tentativa")
         }
@@ -215,9 +217,13 @@ class MidiKeyboardService : Service() {
             return
         }
         val info = devices[index]
+        val token = ++openingToken
         openingId = info.id; openingAt = SystemClock.elapsedRealtime()
         manager?.openDevice(info, { opened ->
-            if (!running || openingId != info.id) { opened?.close(); return@openDevice }
+            if (!running || openingToken != token || openingId != info.id) {
+                opened?.close()
+                return@openDevice
+            }
             if (opened == null) {
                 openingId = null; openingAt = 0L; openNext(devices, index + 1); return@openDevice
             }
@@ -233,7 +239,7 @@ class MidiKeyboardService : Service() {
                 MidiRuntime.service(if (injector != null) "Piano conectado · QWERTY ativo" else "Piano conectado · aguardando Shizuku")
                 lastSummary = name(info)
             } catch (e: Exception) {
-                port.close(); opened.close(); openingId = null; openingAt = 0L
+                port.close(); opened.close(); openingToken++; openingId = null; openingAt = 0L
                 MidiRuntime.midi("Erro na porta MIDI: " + e.javaClass.simpleName)
             }
         }, handler)
@@ -247,7 +253,7 @@ class MidiKeyboardService : Service() {
         try { output?.disconnect(receiver) } catch (_: Exception) {}
         try { output?.close() } catch (_: Exception) {}
         try { device?.close() } catch (_: Exception) {}
-        output = null; device = null; openingId = null; openingAt = 0L
+        output = null; device = null; openingToken++; openingId = null; openingAt = 0L
     }
 
     override fun onDestroy() {
