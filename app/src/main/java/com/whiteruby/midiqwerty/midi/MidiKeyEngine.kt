@@ -2,9 +2,9 @@ package com.whiteruby.midiqwerty.midi
 
 import android.os.SystemClock
 import android.view.KeyEvent
-import com.whiteruby.midiqwerty.ipc.IKeyInjectorService
+import com.whiteruby.midiqwerty.injection.KeyboardInjector
 
-class MidiKeyEngine(private val injector: () -> IKeyInjectorService?) {
+class MidiKeyEngine(private val injector: () -> KeyboardInjector?) {
     private val active = mutableMapOf<Int, KeySpec>()
     private val held = mutableMapOf<KeySpec, Int>()
     private val modifiers = ModifierManager(::inject)
