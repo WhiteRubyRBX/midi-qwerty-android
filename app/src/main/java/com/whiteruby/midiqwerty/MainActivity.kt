@@ -23,7 +23,7 @@ class MainActivity : ComponentActivity() {
                 Toast.makeText(this, "Shizuku autorizado · QWERTY ativado.", Toast.LENGTH_SHORT).show()
             } else {
                 startMidiService()
-                Toast.makeText(this, "Busca MIDI ativa; saída QWERTY exige Shizuku.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Busca MIDI ativa; configure o IME ou o Shizuku para enviar teclas.", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
     private fun requestShizukuAndStart() {
         if (!Shizuku.pingBinder()) {
             startMidiService()
-            Toast.makeText(this, "Busca do piano ativa. Inicie Shizuku-Next para enviar teclas.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Busca do piano ativa. Configure o teclado IME ou inicie Shizuku-Next.", Toast.LENGTH_LONG).show()
         } else if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
             startMidiService()
         } else {
