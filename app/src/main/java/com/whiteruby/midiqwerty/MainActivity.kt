@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Build
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -34,6 +35,7 @@ class MainActivity : ComponentActivity() {
             MidiQwertyApp(
                 onStart = ::requestShizukuAndStart,
                 onStop = ::stopMidiService,
+                onConfigureIme = { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) },
                 onOpenShizukuNext = {
                     startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(
                         "https://github.com/rushiranpise/Shizuku-Next/releases"
