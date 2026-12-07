@@ -3,20 +3,12 @@ package com.whiteruby.midiqwerty.midi
 import android.os.Binder
 import android.os.SystemClock
 import android.view.InputDevice
-import android.view.KeyCharacterMap
 import android.view.InputEvent
 import android.view.KeyEvent
 import com.whiteruby.midiqwerty.ipc.IKeyInjectorService
 
-/**
- * Runs inside Shizuku's shell-identity UserService.
- * Binder.clearCallingIdentity is essential: otherwise InputManager sees the
- * app's Binder caller identity rather than the UserService's shell identity.
- */
+/** Runs inside Shizuku's shell-identity UserService. */
 class KeyboardInjectionUserService : IKeyInjectorService.Stub() {
-    private val downTimes = mutableMapOf<Int, Long>()
-    private val pressed = mutableSetOf<Int>()
-
     private val inputManager: Any by lazy {
         val clazz = Class.forName("android.hardware.input.InputManager")
         clazz.getDeclaredMethod("getInstance").apply { isAccessible = true }.invoke(null)
@@ -30,33 +22,19 @@ class KeyboardInjectionUserService : IKeyInjectorService.Stub() {
     }
 
     @Synchronized
-    override fun injectKey(keyCode: Int, down: Boolean, metaState: Int, eventTime: Long): Boolean {
+    override fun injectCharacter(character: String, eventTime: Long): Boolean {
+        require(character.isNotEmpty()) { "Caractere vazio" }
         val now = maxOf(eventTime, SystemClock.uptimeMillis())
-        val nextPressed = pressed.toMutableSet().apply {
-            if (down) add(keyCode) else remove(keyCode)
-        }
-        val effectiveMetaState = metaState or metaStateFor(nextPressed)
-        val downTime = if (down) now else (downTimes[keyCode] ?: now)
-        val event = KeyEvent(
-            downTime, now,
-            if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP,
-            keyCode, 0, effectiveMetaState, KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
-            KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD
-        )
-
+        // ACTION_MULTIPLE carries the resolved character itself. No Shift/Alt/Ctrl
+        // key events are emitted, so Android cannot interpret them as global shortcuts.
+        val event = KeyEvent(now, character, KeyCharacterMapDevice.VIRTUAL_KEYBOARD_ID, KeyEvent.FLAG_FROM_SYSTEM)
         val token = Binder.clearCallingIdentity()
         try {
-            val accepted = injectMethod.invoke(inputManager, event, 0) as? Boolean ?: false
-            if (accepted) {
-                if (down) downTimes[keyCode] = downTime else downTimes.remove(keyCode)
-                pressed.clear()
-                pressed.addAll(nextPressed)
-            }
-            return accepted
+            return injectMethod.invoke(inputManager, event, 0) as? Boolean ?: false
         } catch (e: Exception) {
             val cause = e.cause ?: e
             throw IllegalStateException(
-                "Falha ao injetar como UID ${android.os.Process.myUid()}: ${cause.javaClass.simpleName}: ${cause.message}",
+                "Falha ao injetar caractere como UID ${android.os.Process.myUid()}: ${cause.javaClass.simpleName}: ${cause.message}",
                 cause
             )
         } finally {
@@ -64,26 +42,13 @@ class KeyboardInjectionUserService : IKeyInjectorService.Stub() {
         }
     }
 
-    private fun metaStateFor(keys: Set<Int>): Int {
-        var state = 0
-        if (KeyEvent.KEYCODE_SHIFT_LEFT in keys || KeyEvent.KEYCODE_SHIFT_RIGHT in keys) {
-            state = state or KeyEvent.META_SHIFT_ON
-        }
-        if (KeyEvent.KEYCODE_CTRL_LEFT in keys || KeyEvent.KEYCODE_CTRL_RIGHT in keys) {
-            state = state or KeyEvent.META_CTRL_ON
-        }
-        if (KeyEvent.KEYCODE_ALT_LEFT in keys || KeyEvent.KEYCODE_ALT_RIGHT in keys) {
-            state = state or KeyEvent.META_ALT_ON
-        }
-        return state
-    }
-
-    @Synchronized
     override fun releaseAll() {
-        pressed.toList().forEach { injectKey(it, false, 0, SystemClock.uptimeMillis()) }
-        pressed.clear()
-        downTimes.clear()
+        // Character events are atomic; there are no held modifier/key states.
     }
 
     override fun getProcessUid(): Int = android.os.Process.myUid()
+
+    private object KeyCharacterMapDevice {
+        const val VIRTUAL_KEYBOARD_ID = -1
+    }
 }
