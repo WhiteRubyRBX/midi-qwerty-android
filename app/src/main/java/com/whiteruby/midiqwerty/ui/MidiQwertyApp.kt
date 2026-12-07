@@ -44,6 +44,7 @@ private val PanelColor = Color(0xFFFFFFFF)
 fun MidiQwertyApp(
     onStart: () -> Unit,
     onStop: () -> Unit,
+    onRunUinputDiagnostic: () -> Unit,
     onOpenShizukuNext: () -> Unit
 ) {
     val service by MidiRuntime.serviceStatus.collectAsState()
@@ -195,6 +196,24 @@ fun MidiQwertyApp(
                             contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
                         ) {
                             Text("Abrir Shizuku-Next")
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    SectionTitle("Diagnóstico UINPUT") 
+                    Panel {
+                        Text(
+                            "Verifica UID do Shizuku, SELinux, existência, permissões e abertura de /dev/uinput. Nesta etapa não cria teclado nem envia teclas.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Muted
+                        )
+                        Button(
+                            onClick = onRunUinputDiagnostic,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("Testar acesso ao UINPUT (Shizuku)")
                         }
                     }
                 }
