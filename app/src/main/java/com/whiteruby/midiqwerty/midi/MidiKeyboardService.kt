@@ -51,7 +51,7 @@ class MidiKeyboardService : Service() {
 
     private val userArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(this, KeyboardInjectionUserService::class.java))
-            .daemon(false).tag("midi-qwerty-injector").processNameSuffix("midi_qwerty_injector").version(3)
+            .daemon(false).tag("midi-qwerty-injector").processNameSuffix("midi_qwerty_injector").version(4)
     }
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -167,7 +167,7 @@ class MidiKeyboardService : Service() {
     }
 
     private fun bindInjector() {
-if (bound || injector != null) return
+        if (bound || injector != null) return
         if (SystemClock.elapsedRealtime() < retryBindAt) return
         if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
             MidiRuntime.service("Busca MIDI ativa · conceda Shizuku para enviar QWERTY"); return
