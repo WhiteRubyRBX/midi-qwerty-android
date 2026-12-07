@@ -18,6 +18,23 @@ class KeyboardInjectionUserService : IKeyInjectorService.Stub() {
         )
     }
     private val downKeys = linkedSetOf<Int>()
+    private var uinputFd: Int = -1
+
+    private object NativeUInput {
+        init { System.loadLibrary("midiqwerty_uinput") }
+        external fun nativeCreateKeyboard(): Int
+        external fun nativeSendKey(fd: Int, keyCode: Int, down: Boolean): Int
+        external fun nativeDestroyKeyboard(fd: Int): Int
+    }
+
+    private fun ensureUinputKeyboard(): Int {
+        if (uinputFd >= 0) return uinputFd
+        val fd = NativeUInput.nativeCreateKeyboard()
+        if (fd < 0) throw IllegalStateException("UINPUT_CREATE falhou: errno=${-fd}")
+        uinputFd = fd
+        MidiRuntime.service("Teclado UINPUT registrado no Android · fd=$fd")
+        return fd
+    }
 
     @Synchronized
     override fun runUinputDiagnostics(): String {
@@ -65,8 +82,21 @@ class KeyboardInjectionUserService : IKeyInjectorService.Stub() {
             }
             if (openedPath != null) {
                 line("RESULTADO=UINPUT_PRESENTE_E_ABRIVEL")
-                line("Dispositivo $openedPath abriu para escrita. Nenhum teclado foi criado e nenhum evento foi enviado nesta etapa.")
-                line("PRÓXIMA_ETAPA=validar ioctl e registro temporário com implementação nativa.")
+                line("Dispositivo $openedPath abriu para escrita.")
+                try {
+                    val testFd = NativeUInput.nativeCreateKeyboard()
+                    if (testFd < 0) {
+                        line("UI_DEV_CREATE=FALHOU · errno=${-testFd}")
+                    } else {
+                        line("UI_DEV_CREATE=SUCESSO · teclado virtual registrado · fd=$testFd")
+                        val destroyResult = NativeUInput.nativeDestroyKeyboard(testFd)
+                        line(if (destroyResult == 0) "UI_DEV_DESTROY=SUCESSO · dispositivo temporário removido" else "UI_DEV_DESTROY=FALHOU · errno=${-destroyResult}")
+                    }
+                } catch (e: Throwable) {
+                    line("ERRO_NATIVE=${e.javaClass.name}: ${e.message}")
+                    line(android.util.Log.getStackTraceString(e))
+                }
+                line("PRÓXIMA_ETAPA=teclado persistente para eventos MIDI Note On/Off.")
             } else {
                 line("RESULTADO=UINPUT_NAO_ABRIVEL")
                 line("Nenhum caminho UINPUT pôde ser aberto pelo UID ${Process.myUid()}.")
@@ -81,74 +111,20 @@ class KeyboardInjectionUserService : IKeyInjectorService.Stub() {
         return report.toString()
     }
 
-    private fun createVirtualKeyboard(): Any {
-        val token = Binder.clearCallingIdentity()
-        try {
-            val inputManagerClass = Class.forName("android.hardware.input.InputManager")
-            val inputManager = inputManagerClass.getDeclaredMethod("getInstance")
-                .apply { isAccessible = true }.invoke(null)
-                ?: error("InputManager.getInstance() retornou null")
-            val configClass = Class.forName("android.hardware.input.VirtualKeyboardConfig")
-            val builderClass = Class.forName("android.hardware.input.VirtualKeyboardConfig\$Builder")
-            val builder = builderClass.getConstructor().newInstance()
-            builderClass.getMethod("setInputDeviceName", String::class.java)
-                .invoke(builder, "midi-qwerty Virtual Keyboard")
-            builderClass.getMethod("setAssociatedDisplayId", Int::class.javaPrimitiveType)
-                .invoke(builder, 0)
-            builderClass.getMethod("setVendorId", Int::class.javaPrimitiveType).invoke(builder, 0x18D1)
-            builderClass.getMethod("setProductId", Int::class.javaPrimitiveType).invoke(builder, 0x4EE7)
-            builderClass.getMethod("setLanguageTag", String::class.java).invoke(builder, "en-Latn-US")
-            builderClass.getMethod("setLayoutType", String::class.java).invoke(builder, "qwerty")
-            val config = builderClass.getMethod("build").invoke(builder)
-            MidiRuntime.log("VIRTUAL_KEYBOARD", "Registrando teclado virtual no display principal (displayId=0)")
-            val keyboard = try {
-                val method = inputManagerClass.getMethod("createVirtualKeyboard", configClass)
-                MidiRuntime.log("VIRTUAL_KEYBOARD", "API encontrada: InputManager.createVirtualKeyboard")
-                method.invoke(inputManager, config)
-            } catch (missing: NoSuchMethodException) {
-                MidiRuntime.log("VIRTUAL_KEYBOARD", "InputManager não expõe createVirtualKeyboard; tentando InputManagerGlobal")
-                val globalClass = Class.forName("android.hardware.input.InputManagerGlobal")
-                val global = globalClass.getDeclaredMethod("getInstance").apply { isAccessible = true }.invoke(null)
-                    ?: error("InputManagerGlobal.getInstance() retornou null")
-                val method = globalClass.getMethod("createVirtualKeyboard", configClass)
-                MidiRuntime.log("VIRTUAL_KEYBOARD", "API encontrada: InputManagerGlobal.createVirtualKeyboard")
-                method.invoke(global, config)
-            } ?: error("Android não criou o teclado virtual")
-            MidiRuntime.log("VIRTUAL_KEYBOARD", "Teclado virtual registrado com sucesso")
-            return keyboard
-        } catch (e: Exception) {
-            val cause = e.cause ?: e
-            throw IllegalStateException(
-                "Não foi possível registrar o teclado virtual Android: ${cause.javaClass.simpleName}: ${cause.message}",
-                cause
-            )
-        } finally {
-            Binder.restoreCallingIdentity(token)
-        }
-    }
-
     @Synchronized
     override fun injectKey(keyCode: Int, down: Boolean, metaState: Int, eventTime: Long, targetUid: Int): Boolean {
         val token = Binder.clearCallingIdentity()
         try {
-            val builderClass = Class.forName("android.hardware.input.VirtualKeyEvent\$Builder")
-            val builder = builderClass.getConstructor().newInstance()
-            builderClass.getMethod("setAction", Int::class.javaPrimitiveType).invoke(builder, if (down) 0 else 1)
-            builderClass.getMethod("setKeyCode", Int::class.javaPrimitiveType).invoke(builder, keyCode)
-            builderClass.getMethod("setEventTimeNanos", Long::class.javaPrimitiveType)
-                .invoke(builder, SystemClock.elapsedRealtimeNanos())
-            val event = builderClass.getMethod("build").invoke(builder)
-            sendVirtualKeyEvent.invoke(virtualKeyboard, event)
-            MidiRuntime.log("KEY_EVENT", "${if (down) "DOWN" else "UP"} keyCode=$keyCode")
+            val fd = ensureUinputKeyboard()
+            val result = NativeUInput.nativeSendKey(fd, keyCode, down)
+            if (result != 0) {
+                val errno = -result
+                MidiRuntime.error("UINPUT_KEY", "Falha ${if (down) "KEY_DOWN" else "KEY_UP"} keyCode=$keyCode errno=$errno")
+                throw IllegalStateException("UINPUT_SEND falhou: errno=$errno · keyCode=$keyCode")
+            }
             if (down) downKeys.add(keyCode) else downKeys.remove(keyCode)
+            MidiRuntime.log("UINPUT_KEY", "${if (down) "DOWN" else "UP"} keyCode=$keyCode fd=$fd")
             return true
-        } catch (e: Exception) {
-            val cause = e.cause ?: e
-            MidiRuntime.error("KEY_EVENT", "Falha ao enviar tecla pelo teclado virtual (keyCode=$keyCode)", e)
-            throw IllegalStateException(
-                "Falha ao enviar tecla pelo teclado virtual (keyCode=$keyCode): ${cause.javaClass.simpleName}: ${cause.message}",
-                cause
-            )
         } finally {
             Binder.restoreCallingIdentity(token)
         }
@@ -157,9 +133,25 @@ class KeyboardInjectionUserService : IKeyInjectorService.Stub() {
     @Synchronized
     override fun releaseAll(targetUid: Int) {
         downKeys.toList().forEach { key ->
-            try { injectKey(key, false, 0, SystemClock.uptimeMillis(), targetUid) } catch (_: Exception) {}
+            try {
+                val fd = uinputFd
+                if (fd >= 0) NativeUInput.nativeSendKey(fd, key, false)
+            } catch (e: Exception) {
+                MidiRuntime.error("UINPUT_RELEASE", "Falha ao liberar keyCode=$key", e)
+            }
         }
         downKeys.clear()
+    }
+
+    @Synchronized
+    private fun destroyUinputKeyboard() {
+        releaseAll(-1)
+        if (uinputFd >= 0) {
+            val fd = uinputFd
+            uinputFd = -1
+            val result = NativeUInput.nativeDestroyKeyboard(fd)
+            MidiRuntime.log("UINPUT", "Teclado virtual destruído · fd=$fd · resultado=$result")
+        }
     }
 
     override fun getProcessUid(): Int = Process.myUid()
