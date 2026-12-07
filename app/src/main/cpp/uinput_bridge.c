@@ -20,7 +20,7 @@ static int android_to_linux_key(int code) {
         KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9
     };
     if (code >= 29 && code <= 54) return letters[code - 29];
-    if (code >= 7 && code <= 16) return digits[(code - 7 + 1) % 10];
+    if (code >= 7 && code <= 16) return digits[code - 7];
     switch (code) {
         case 57: return KEY_LEFTALT;
         case 59: return KEY_LEFTSHIFT;
