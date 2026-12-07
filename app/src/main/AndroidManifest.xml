@@ -34,20 +34,7 @@
                 android:value="USB MIDI device discovery and forwarding piano key events to the keyboard" />
         </service>
 
-        <service
-            android:name=".ime.MidiQwertyImeService"
-            android:label="MIDI-QWERTY"
-            android:permission="android.permission.BIND_INPUT_METHOD"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.view.InputMethod" />
-            </intent-filter>
-            <meta-data
-                android:name="android.view.im"
-                android:resource="@xml/midi_qwerty_ime" />
-        </service>
-
-        <provider
+<provider
             android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"
             android:enabled="true"
