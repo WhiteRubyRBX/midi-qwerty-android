@@ -16,6 +16,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -47,6 +49,8 @@ fun MidiQwertyApp(
     val service by MidiRuntime.serviceStatus.collectAsState()
     val midi by MidiRuntime.midiStatus.collectAsState()
     val event by MidiRuntime.lastEvent.collectAsState()
+    val sessionLog by MidiRuntime.sessionLog.collectAsState()
+    val clipboard = LocalClipboardManager.current
     val connected = midi.startsWith("CONECTADO")
     var testNote by remember { mutableIntStateOf(60) }
 
@@ -191,6 +195,42 @@ fun MidiQwertyApp(
                             contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
                         ) {
                             Text("Abrir Shizuku-Next")
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    SectionTitle("Diagnóstico completo")
+                    Panel {
+                        Text(
+                            "Registro cronológico desta sessão: MIDI recebido, conexão USB, Shizuku, teclado virtual, teclas DOWN/UP e erros com stack trace.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Muted
+                        )
+                        Text(
+                            "${sessionLog.length} caracteres registrados",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Muted,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Button(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(
+                                    if (sessionLog.isBlank()) "Ainda não há registros nesta sessão." else sessionLog
+                                ))
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            enabled = sessionLog.isNotBlank()
+                        ) {
+                            Text("Copiar log completo")
+                        }
+                        OutlinedButton(
+                            onClick = { MidiRuntime.clearLog() },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("Limpar log")
                         }
                     }
                 }
