@@ -2,21 +2,12 @@ package com.whiteruby.midiqwerty.midi
 
 import android.os.Binder
 import android.os.Process
-import android.os.SystemClock
 import android.system.Os
 import android.system.OsConstants
-import android.view.KeyEvent
 import com.whiteruby.midiqwerty.ipc.IKeyInjectorService
 import java.io.File
 
 class KeyboardInjectionUserService : IKeyInjectorService.Stub() {
-    private val virtualKeyboard: Any by lazy { createVirtualKeyboard() }
-    private val sendVirtualKeyEvent by lazy {
-        virtualKeyboard.javaClass.getMethod(
-            "sendKeyEvent",
-            Class.forName("android.hardware.input.VirtualKeyEvent")
-        )
-    }
     private val downKeys = linkedSetOf<Int>()
     private var uinputFd: Int = -1
 
