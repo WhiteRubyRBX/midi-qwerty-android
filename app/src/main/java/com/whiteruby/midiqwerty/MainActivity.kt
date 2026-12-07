@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
             MidiQwertyApp(
                 onStart = ::requestShizukuAndStart,
                 onStop = ::stopMidiService,
+                onRunUinputDiagnostic = ::runUinputDiagnostic,
                 onOpenShizukuNext = {
                     startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(
                         "https://github.com/rushiranpise/Shizuku-Next/releases"
@@ -65,6 +66,12 @@ class MainActivity : ComponentActivity() {
 
     private fun startMidiService() {
         startForegroundService(Intent(this, MidiKeyboardService::class.java))
+    }
+    private fun runUinputDiagnostic() {
+        startService(Intent(this, MidiKeyboardService::class.java).apply {
+            action = MidiKeyboardService.ACTION_RUN_UINPUT_DIAGNOSTIC
+        })
+        Toast.makeText(this, "Executando diagnóstico UINPUT pelo Shizuku…", Toast.LENGTH_SHORT).show()
     }
     private fun stopMidiService() {
         stopService(Intent(this, MidiKeyboardService::class.java))
