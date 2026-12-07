@@ -237,7 +237,7 @@ class MidiKeyboardService : Service() {
         try {
             bound = true
             MidiRuntime.service("Solicitando inicialização do injetor Shizuku…")
-            MidiRuntime.log("SHIZUKU", "Solicitando UserService versão 10")
+            MidiRuntime.log("SHIZUKU", "Solicitando UserService versão 12")
             Shizuku.bindUserService(userArgs, connection)
             handler.removeCallbacks(bindTimeout)
             handler.postDelayed(bindTimeout, 15_000L)
