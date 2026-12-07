@@ -47,7 +47,11 @@ class MidiKeyboardService : Service() {
     }
     private var running = false
     private var lastSummary = ""
-    private val keyEngine = MidiKeyEngine { injector }
+    private val robloxUid: Int by lazy {
+        try { packageManager.getApplicationInfo("com.roblox.client", 0).uid }
+        catch (_: Exception) { -1 }
+    }
+    private val keyEngine = MidiKeyEngine({ injector }, { robloxUid })
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
         handler.post {
             // Sticky delivery also happens on the first start. Do not duplicate
@@ -71,7 +75,7 @@ class MidiKeyboardService : Service() {
 
     private val userArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(this, KeyboardInjectionUserService::class.java))
-            .daemon(true).tag("midi-qwerty-injector").processNameSuffix("midi_qwerty_injector").version(6)
+            .daemon(true).tag("midi-qwerty-injector").processNameSuffix("midi_qwerty_injector").version(7)
     }
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
