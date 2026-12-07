@@ -22,7 +22,6 @@ import android.os.Looper
 import android.os.SystemClock
 import com.whiteruby.midiqwerty.ipc.IKeyInjectorService
 import com.whiteruby.midiqwerty.injection.KeyboardInjector
-import com.whiteruby.midiqwerty.injection.ImeInputBridge
 import com.whiteruby.midiqwerty.injection.ShizukuKeyboardInjector
 import rikka.shizuku.Shizuku
 
@@ -66,7 +65,7 @@ class MidiKeyboardService : Service() {
                 bound = true
                 retryBindAt = 0L
                 MidiRuntime.service(if (uid == 0 || uid == 2000)
-                    "Shizuku conectado · saída QWERTY pronta (UID $uid)"
+                    "Shizuku conectado · injetor iniciado (UID $uid)"
                 else "Injetor conectado, mas UID inesperado: $uid")
             } catch (e: Exception) {
                 injector = null
@@ -168,11 +167,7 @@ class MidiKeyboardService : Service() {
     }
 
     private fun bindInjector() {
-        if (ImeInputBridge.isReady) {
-            MidiRuntime.service("IME conectado · saída MIDI ativa")
-            return
-        }
-        if (bound || injector != null) return
+if (bound || injector != null) return
         if (SystemClock.elapsedRealtime() < retryBindAt) return
         if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
             MidiRuntime.service("Busca MIDI ativa · conceda Shizuku para enviar QWERTY"); return
@@ -241,7 +236,7 @@ class MidiKeyboardService : Service() {
                 port.connect(receiver)
                 device = opened; output = port; openingId = null; openingAt = 0L
                 MidiRuntime.midi("CONECTADO · " + name(info) + " · porta MIDI 1")
-                MidiRuntime.service(if (ImeInputBridge.isReady || injector != null) "Piano conectado · QWERTY ativo" else "Piano conectado · aguardando IME ou Shizuku")
+                MidiRuntime.service(if (injector != null) "Piano conectado · Shizuku ativo" else "Piano conectado · aguardando Shizuku")
                 lastSummary = name(info)
             } catch (e: Exception) {
                 port.close(); opened.close(); openingToken++; openingId = null; openingAt = 0L
