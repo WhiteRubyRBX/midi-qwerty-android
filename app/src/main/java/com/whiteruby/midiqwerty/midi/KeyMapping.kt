@@ -45,8 +45,11 @@ object KeyMapping {
     }
 
     private fun fromChar(char: Char, extraModifier: Int?): KeySpec? {
-        val shifted = char.isUpperCase() || char in "!@\$%^*("
-        val modifier = extraModifier ?: if (shifted) KeyEvent.KEYCODE_SHIFT_LEFT else null
+        // Uppercase letters in the source map are aliases for the same
+        // lowercase physical key, not a request to hold Shift in Roblox.
+        // Shift is retained only for number-row symbols that require it.
+        val needsShift = char in "!@\$%^*("
+        val modifier = extraModifier ?: if (needsShift) KeyEvent.KEYCODE_SHIFT_LEFT else null
         val base = when (char) {
             '!' -> '1'; '@' -> '2'; '\$' -> '4'; '%' -> '5'
             '^' -> '6'; '*' -> '8'; '(' -> '9'
