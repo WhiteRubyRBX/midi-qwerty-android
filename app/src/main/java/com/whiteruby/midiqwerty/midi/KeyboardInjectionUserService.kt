@@ -53,7 +53,7 @@ class KeyboardInjectionUserService : IKeyInjectorService.Stub() {
                 .invoke(inputManager, config)
                 ?: error("Android não criou o teclado virtual")
             MidiRuntime.log("VIRTUAL_KEYBOARD", "Teclado virtual registrado com sucesso")
-            keyboard
+            return keyboard
         } catch (e: Exception) {
             val cause = e.cause ?: e
             throw IllegalStateException(
