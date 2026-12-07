@@ -1,105 +1,82 @@
 package com.whiteruby.midiqwerty.midi
 
 import android.os.SystemClock
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import com.whiteruby.midiqwerty.injection.KeyboardInjector
 
-/** Shizuku is the only output backend. */
+/** Shizuku is the only output backend. It sends resolved characters, not modifier chords. */
 class MidiKeyEngine(private val injector: () -> KeyboardInjector?) {
-    private val held = mutableMapOf<KeySpec, Int>()
-    private val activeNotes = mutableMapOf<Int, KeySpec>()
-    private val modifiers = ModifierManager(::inject)
     private var sustain = false
     private var lastVelocityKey: KeySpec? = null
+    private val characterMap by lazy { KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD) }
 
     @Synchronized
     fun noteOn(note: Int, velocity: Int) {
         if (velocity <= 0) { noteOff(note); return }
-        releaseNote(note)
         val key = KeyMapping.forMidiNote(note)
         if (key == null) { MidiRuntime.event("Nota MIDI $note fora do mapa (21–108)"); return }
+
         val velocityKey = KeyMapping.forVelocity(velocity)
-        // The reference MIDI2QWERTY sends velocity only when it changes.
         if (velocityKey != lastVelocityKey) {
-            if (tap(velocityKey)) lastVelocityKey = velocityKey
-            else MidiRuntime.service("Falha ao enviar velocity via Shizuku")
+            if (send(velocityKey)) lastVelocityKey = velocityKey
+            else MidiRuntime.service("Falha ao enviar caractere de velocity via Shizuku")
         }
-        val count = held[key] ?: 0
-        if (count == 0 && !press(key)) {
-            MidiRuntime.event("Falha ao enviar ${key.label} via Shizuku")
+
+        if (!send(key)) {
+            MidiRuntime.event("Falha ao enviar caractere ${resolvedCharacter(key)} via Shizuku")
             return
         }
-        held[key] = count + 1
-        activeNotes[note] = key
-        MidiRuntime.event("MIDI $note → ${key.label} · velocity $velocity")
+        MidiRuntime.event("MIDI $note → '${resolvedCharacter(key)}' · velocity $velocity")
     }
 
-    @Synchronized fun noteOff(note: Int) = releaseNote(note)
+    @Synchronized
+    fun noteOff(note: Int) {
+        // Resolved-character input is an atomic character event, not a held key.
+        MidiRuntime.event("Nota liberada: MIDI $note")
+    }
 
     @Synchronized
     fun setSustain(value: Int) {
         val down = value >= 64
         if (down == sustain) return
         sustain = down
-        val space = KeySpec(KeyEvent.KEYCODE_SPACE, null, ' ')
-        if (down) press(space) else release(space)
-        MidiRuntime.event(if (down) "Sustain · espaço pressionado" else "Sustain · espaço liberado")
+        if (down) send(KeySpec(KeyEvent.KEYCODE_SPACE, null, ' '))
+        MidiRuntime.event(if (down) "Sustain · caractere espaço enviado" else "Sustain liberado")
     }
 
     @Synchronized
     fun releaseAll() {
-        held.keys.toList().forEach(::release)
-        held.clear()
-        activeNotes.clear()
-        modifiers.releaseAll()
-        if (sustain) release(KeySpec(KeyEvent.KEYCODE_SPACE, null, ' '))
         sustain = false
         lastVelocityKey = null
+        injector()?.releaseAll()
     }
 
-    private fun releaseNote(note: Int) {
-        val key = activeNotes.remove(note) ?: return
-        val count = (held[key] ?: 1) - 1
-        if (count <= 0) { held.remove(key); release(key) } else held[key] = count
-        MidiRuntime.event("Nota liberada: MIDI $note · ${key.label}")
-    }
-
-    private fun press(spec: KeySpec): Boolean {
-        val modifier = spec.modifierKeyCode
-        if (modifier != null && !modifiers.acquire(modifier)) return false
-        if (inject(spec.keyCode, true)) return true
-        modifier?.let { modifiers.release(it) }
-        return false
-    }
-
-    private fun release(spec: KeySpec): Boolean {
-        val keyReleased = inject(spec.keyCode, false)
-        val modifierReleased = spec.modifierKeyCode?.let(modifiers::release) ?: true
-        return keyReleased && modifierReleased
-    }
-
-    private fun tap(spec: KeySpec): Boolean {
-        val modifier = spec.modifierKeyCode
-        if (modifier != null && !modifiers.acquire(modifier)) return false
-        val down = inject(spec.keyCode, true)
-        val up = if (down) inject(spec.keyCode, false) else false
-        val modifierUp = modifier?.let(modifiers::release) ?: true
-        return down && up && modifierUp
-    }
-
-    private fun inject(code: Int, down: Boolean): Boolean = try {
-        val service = injector()
-        if (service == null) {
+    private fun send(spec: KeySpec): Boolean {
+        val character = resolvedCharacter(spec)
+        val service = injector() ?: run {
             MidiRuntime.service("MIDI recebido, mas o injetor Shizuku não está pronto")
-            false
-        } else {
-            val accepted = service.injectKey(code, down, 0, SystemClock.uptimeMillis())
-            if (!accepted) MidiRuntime.service("Shizuku recusou KeyEvent $code (${if (down) "DOWN" else "UP"})")
-            accepted
+            return false
         }
-    } catch (e: Exception) {
-        val cause = e.cause ?: e
-        MidiRuntime.service("Erro Shizuku: ${cause.javaClass.simpleName}: ${cause.message}")
-        false
+        return try {
+            val accepted = service.injectCharacter(character.toString(), SystemClock.uptimeMillis())
+            if (!accepted) MidiRuntime.service("Shizuku recusou caractere '$character'")
+            accepted
+        } catch (e: Exception) {
+            val cause = e.cause ?: e
+            MidiRuntime.service("Erro Shizuku: ${cause.javaClass.simpleName}: ${cause.message}")
+            false
+        }
+    }
+
+    private fun resolvedCharacter(spec: KeySpec): Char {
+        val meta = when (spec.modifierKeyCode) {
+            KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT -> KeyEvent.META_SHIFT_ON
+            KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_ALT_RIGHT -> KeyEvent.META_ALT_ON
+            KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT -> KeyEvent.META_CTRL_ON
+            else -> 0
+        }
+        val mapped = try { characterMap.get(spec.keyCode, meta) } catch (_: Exception) { 0.toChar() }
+        return if (mapped.code != 0 && !mapped.isISOControl()) mapped else spec.character
     }
 }
