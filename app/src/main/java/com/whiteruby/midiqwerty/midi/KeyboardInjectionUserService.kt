@@ -49,9 +49,23 @@ class KeyboardInjectionUserService : IKeyInjectorService.Stub() {
                 .invoke(builder, "qwerty")
             val config = builderClass.getMethod("build").invoke(builder)
             MidiRuntime.log("VIRTUAL_KEYBOARD", "Registrando teclado virtual no display principal (displayId=0)")
-            val keyboard = inputManagerClass.getMethod("createVirtualKeyboard", configClass)
-                .invoke(inputManager, config)
-                ?: error("Android não criou o teclado virtual")
+            // Prefer the public SystemApi exposed by InputManager. Some OEM builds
+            // (including modified Android 16 frameworks) omit that wrapper while
+            // retaining the implementation on InputManagerGlobal.
+            val keyboard = try {
+                val method = inputManagerClass.getMethod("createVirtualKeyboard", configClass)
+                MidiRuntime.log("VIRTUAL_KEYBOARD", "API encontrada: InputManager.createVirtualKeyboard")
+                method.invoke(inputManager, config)
+            } catch (missing: NoSuchMethodException) {
+                MidiRuntime.log("VIRTUAL_KEYBOARD", "InputManager não expõe createVirtualKeyboard; tentando InputManagerGlobal")
+                val globalClass = Class.forName("android.hardware.input.InputManagerGlobal")
+                val global = globalClass.getDeclaredMethod("getInstance")
+                    .apply { isAccessible = true }.invoke(null)
+                    ?: error("InputManagerGlobal.getInstance() retornou null")
+                val method = globalClass.getMethod("createVirtualKeyboard", configClass)
+                MidiRuntime.log("VIRTUAL_KEYBOARD", "API encontrada: InputManagerGlobal.createVirtualKeyboard")
+                method.invoke(global, config)
+            } ?: error("Android não criou o teclado virtual")
             MidiRuntime.log("VIRTUAL_KEYBOARD", "Teclado virtual registrado com sucesso")
             return keyboard
         } catch (e: Exception) {
