@@ -10,6 +10,7 @@ class MidiKeyEngine(private val injector: () -> KeyboardInjector?) {
     private val activeNotes = mutableMapOf<Int, KeySpec>()
     private val modifiers = ModifierManager(::inject)
     private var sustain = false
+    private var lastVelocityKey: KeySpec? = null
 
     @Synchronized
     fun noteOn(note: Int, velocity: Int) {
@@ -17,7 +18,12 @@ class MidiKeyEngine(private val injector: () -> KeyboardInjector?) {
         releaseNote(note)
         val key = KeyMapping.forMidiNote(note)
         if (key == null) { MidiRuntime.event("Nota MIDI $note fora do mapa (21–108)"); return }
-        if (!tap(KeyMapping.forVelocity(velocity))) MidiRuntime.service("Falha ao enviar velocity via Shizuku")
+        val velocityKey = KeyMapping.forVelocity(velocity)
+        // The reference MIDI2QWERTY sends velocity only when it changes.
+        if (velocityKey != lastVelocityKey) {
+            if (tap(velocityKey)) lastVelocityKey = velocityKey
+            else MidiRuntime.service("Falha ao enviar velocity via Shizuku")
+        }
         val count = held[key] ?: 0
         if (count == 0 && !press(key)) {
             MidiRuntime.event("Falha ao enviar ${key.label} via Shizuku")
@@ -48,6 +54,7 @@ class MidiKeyEngine(private val injector: () -> KeyboardInjector?) {
         modifiers.releaseAll()
         if (sustain) release(KeySpec(KeyEvent.KEYCODE_SPACE, null, ' '))
         sustain = false
+        lastVelocityKey = null
     }
 
     private fun releaseNote(note: Int) {
