@@ -50,11 +50,13 @@ class MidiKeyboardService : Service() {
     private val keyEngine = MidiKeyEngine { injector }
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
         handler.post {
-            injector = null
-            bound = false
-            retryBindAt = 0L
-            MidiRuntime.service("Shizuku voltou · reconectando o injetor")
-            bindInjector()
+            // Sticky delivery also happens on the first start. Do not duplicate
+            // a bind that onCreate may already have requested.
+            if (running && injector == null && !bound) {
+                retryBindAt = 0L
+                MidiRuntime.service("Shizuku disponível · iniciando/reconectando o injetor")
+                bindInjector()
+            }
         }
     }
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
