@@ -75,7 +75,7 @@ class MidiKeyboardService : Service() {
 
     private val userArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(this, KeyboardInjectionUserService::class.java))
-            .daemon(true).tag("midi-qwerty-injector").processNameSuffix("midi_qwerty_injector").version(9)
+            .daemon(true).tag("midi-qwerty-injector").processNameSuffix("midi_qwerty_injector").version(10)
     }
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -211,7 +211,7 @@ class MidiKeyboardService : Service() {
         try {
             bound = true
             MidiRuntime.service("Solicitando inicialização do injetor Shizuku…")
-            MidiRuntime.log("SHIZUKU", "Solicitando UserService versão 9")
+            MidiRuntime.log("SHIZUKU", "Solicitando UserService versão 10")
             Shizuku.bindUserService(userArgs, connection)
             handler.removeCallbacks(bindTimeout)
             handler.postDelayed(bindTimeout, 15_000L)
