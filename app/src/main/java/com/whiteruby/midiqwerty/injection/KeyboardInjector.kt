@@ -8,6 +8,7 @@ import com.whiteruby.midiqwerty.ipc.IKeyInjectorService
 interface KeyboardInjector {
     fun injectKey(keyCode: Int, down: Boolean, metaState: Int, eventTime: Long): Boolean
     fun releaseAll()
+    fun isAlive(): Boolean = true
 }
 
 class ShizukuKeyboardInjector(
@@ -24,4 +25,5 @@ class ShizukuKeyboardInjector(
     ): Boolean = remote.injectKey(keyCode, down, metaState, eventTime)
 
     override fun releaseAll() = remote.releaseAll()
+    override fun isAlive(): Boolean = remote.asBinder().isBinderAlive
 }
