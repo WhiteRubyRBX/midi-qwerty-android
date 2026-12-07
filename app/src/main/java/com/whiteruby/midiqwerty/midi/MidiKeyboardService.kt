@@ -75,7 +75,7 @@ class MidiKeyboardService : Service() {
 
     private val userArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(this, KeyboardInjectionUserService::class.java))
-            .daemon(true).tag("midi-qwerty-injector").processNameSuffix("midi_qwerty_injector").version(8)
+            .daemon(true).tag("midi-qwerty-injector").processNameSuffix("midi_qwerty_injector").version(9)
     }
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -171,6 +171,7 @@ class MidiKeyboardService : Service() {
     override fun onCreate() {
         super.onCreate()
         running = true
+        MidiRuntime.log("ENV", "Inicializando serviço · Android SDK=${Build.VERSION.SDK_INT} · fabricante=${Build.MANUFACTURER} · modelo=${Build.MODEL} · pacote=$packageName")
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(channelId, "MIDI para QWERTY", NotificationManager.IMPORTANCE_LOW)
         )
@@ -203,18 +204,21 @@ class MidiKeyboardService : Service() {
     private fun bindInjector() {
         if (bound || injector != null) return
         if (SystemClock.elapsedRealtime() < retryBindAt) return
+        MidiRuntime.log("SHIZUKU", "Verificando Binder e permissão do aplicativo")
         if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
             MidiRuntime.service("Busca MIDI ativa · conceda Shizuku para enviar QWERTY"); return
         }
         try {
             bound = true
             MidiRuntime.service("Solicitando inicialização do injetor Shizuku…")
+            MidiRuntime.log("SHIZUKU", "Solicitando UserService versão 9")
             Shizuku.bindUserService(userArgs, connection)
             handler.removeCallbacks(bindTimeout)
             handler.postDelayed(bindTimeout, 15_000L)
         } catch (e: Exception) {
             bound = false
             retryBindAt = SystemClock.elapsedRealtime() + 5_000L
+            MidiRuntime.error("SHIZUKU_BIND", "Falha ao solicitar injetor", e)
             MidiRuntime.service("Falha ao solicitar injetor: ${e.javaClass.simpleName}: ${e.message}")
         }
     }
@@ -229,7 +233,9 @@ class MidiKeyboardService : Service() {
             openingId = null; openingAt = 0L
             MidiRuntime.midi("Timeout abrindo MIDI · nova tentativa")
         }
-        val devices = midi.devices.filter { it.type == MidiDeviceInfo.TYPE_USB && it.outputPortCount > 0 }
+        val allDevices = midi.devices
+        MidiRuntime.log("MIDI_SCAN", "Dispositivos MIDI listados pelo Android: ${allDevices.size}")
+        val devices = allDevices.filter { it.type == MidiDeviceInfo.TYPE_USB && it.outputPortCount > 0 }
         if (devices.isEmpty()) {
             val usb = getSystemService(UsbManager::class.java)?.deviceList?.values.orEmpty()
             val raw = usb.joinToString { it.deviceName + " (VID " + it.vendorId.toString(16) + " / PID " + it.productId.toString(16) + ")" }
@@ -274,6 +280,7 @@ class MidiKeyboardService : Service() {
                 lastSummary = name(info)
             } catch (e: Exception) {
                 port.close(); opened.close(); openingToken++; openingId = null; openingAt = 0L
+                MidiRuntime.error("MIDI_PORT", "Erro ao conectar à porta MIDI", e)
                 MidiRuntime.midi("Erro na porta MIDI: " + e.javaClass.simpleName)
             }
         }, handler)
