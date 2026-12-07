@@ -35,6 +35,10 @@ class KeyboardInjectionUserService : IKeyInjectorService.Stub() {
             val builder = builderClass.getConstructor().newInstance()
             builderClass.getMethod("setInputDeviceName", String::class.java)
                 .invoke(builder, "midi-qwerty Virtual Keyboard")
+            // Android 16 requires every virtual input device to target a display.
+            // Display.DEFAULT_DISPLAY is 0, the phone's built-in screen.
+            builderClass.getMethod("setAssociatedDisplayId", Int::class.javaPrimitiveType)
+                .invoke(builder, 0)
             builderClass.getMethod("setVendorId", Int::class.javaPrimitiveType)
                 .invoke(builder, 0x18D1)
             builderClass.getMethod("setProductId", Int::class.javaPrimitiveType)
@@ -44,10 +48,12 @@ class KeyboardInjectionUserService : IKeyInjectorService.Stub() {
             builderClass.getMethod("setLayoutType", String::class.java)
                 .invoke(builder, "qwerty")
             val config = builderClass.getMethod("build").invoke(builder)
-
-            return inputManagerClass.getMethod("createVirtualKeyboard", configClass)
+            MidiRuntime.log("VIRTUAL_KEYBOARD", "Registrando teclado virtual no display principal (displayId=0)")
+            val keyboard = inputManagerClass.getMethod("createVirtualKeyboard", configClass)
                 .invoke(inputManager, config)
                 ?: error("Android não criou o teclado virtual")
+            MidiRuntime.log("VIRTUAL_KEYBOARD", "Teclado virtual registrado com sucesso")
+            keyboard
         } catch (e: Exception) {
             val cause = e.cause ?: e
             throw IllegalStateException(
@@ -80,11 +86,13 @@ class KeyboardInjectionUserService : IKeyInjectorService.Stub() {
                 .invoke(builder, SystemClock.elapsedRealtimeNanos())
             val event = builderClass.getMethod("build").invoke(builder)
             sendVirtualKeyEvent.invoke(virtualKeyboard, event)
+            MidiRuntime.log("KEY_EVENT", "${if (down) "DOWN" else "UP"} keyCode=$keyCode")
 
             if (down) downKeys.add(keyCode) else downKeys.remove(keyCode)
             return true
         } catch (e: Exception) {
             val cause = e.cause ?: e
+            MidiRuntime.error("KEY_EVENT", "Falha ao enviar tecla pelo teclado virtual (keyCode=$keyCode)", e)
             throw IllegalStateException(
                 "Falha ao enviar tecla pelo teclado virtual (keyCode=$keyCode): ${cause.javaClass.simpleName}: ${cause.message}",
                 cause
