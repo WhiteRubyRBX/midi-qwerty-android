@@ -75,7 +75,7 @@ class MidiKeyboardService : Service() {
 
     private val userArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(this, KeyboardInjectionUserService::class.java))
-            .daemon(true).tag("midi-qwerty-injector").processNameSuffix("midi_qwerty_injector").version(11)
+            .daemon(true).tag("midi-qwerty-injector").processNameSuffix("midi_qwerty_injector").version(12)
     }
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
