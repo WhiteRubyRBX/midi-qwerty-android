@@ -75,7 +75,7 @@ class MidiKeyboardService : Service() {
 
     private val userArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(this, KeyboardInjectionUserService::class.java))
-            .daemon(true).tag("midi-qwerty-injector").processNameSuffix("midi_qwerty_injector").version(10)
+            .daemon(true).tag("midi-qwerty-injector").processNameSuffix("midi_qwerty_injector").version(11)
     }
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -198,7 +198,33 @@ class MidiKeyboardService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_RUN_UINPUT_DIAGNOSTIC) {
+            runUinputDiagnostic()
+            return START_STICKY
+        }
         bindInjector(); scan(); return START_STICKY
+    }
+
+    private fun runUinputDiagnostic() {
+        val current = injector
+        if (current == null || !current.isAlive()) {
+            MidiRuntime.error("UINPUT", "Diagnóstico não executado: injetor Shizuku indisponível")
+            bindInjector()
+            return
+        }
+        try {
+            MidiRuntime.log("UINPUT", "Iniciando diagnóstico remoto no UID do Shizuku")
+            val report = current.runUinputDiagnostics()
+            MidiRuntime.log("UINPUT_DIAGNOSTIC", report)
+            MidiRuntime.service("Diagnóstico UINPUT concluído · copie o log completo")
+        } catch (e: Exception) {
+            MidiRuntime.error("UINPUT", "Falha ao executar diagnóstico remoto", e)
+            MidiRuntime.service("Falha no diagnóstico UINPUT · consulte o log")
+        }
+    }
+
+    companion object {
+        const val ACTION_RUN_UINPUT_DIAGNOSTIC = "com.whiteruby.midiqwerty.RUN_UINPUT_DIAGNOSTIC"
     }
 
     private fun bindInjector() {
