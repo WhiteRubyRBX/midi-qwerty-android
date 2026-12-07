@@ -2,22 +2,16 @@ package com.whiteruby.midiqwerty.injection
 
 import com.whiteruby.midiqwerty.ipc.IKeyInjectorService
 
-/** Shizuku-backed output of resolved characters, without modifier key presses. */
 interface KeyboardInjector {
-    fun injectCharacter(character: String, eventTime: Long): Boolean
-    fun releaseAll()
+    fun injectKey(keyCode: Int, down: Boolean, metaState: Int, eventTime: Long, targetUid: Int): Boolean
+    fun releaseAll(targetUid: Int)
     fun isAlive(): Boolean = true
 }
 
-class ShizukuKeyboardInjector(
-    private val remote: IKeyInjectorService
-) : KeyboardInjector {
-    val processUid: Int
-        get() = remote.processUid
-
-    override fun injectCharacter(character: String, eventTime: Long): Boolean =
-        remote.injectCharacter(character, eventTime)
-
-    override fun releaseAll() = remote.releaseAll()
+class ShizukuKeyboardInjector(private val remote: IKeyInjectorService) : KeyboardInjector {
+    val processUid: Int get() = remote.processUid
+    override fun injectKey(keyCode: Int, down: Boolean, metaState: Int, eventTime: Long, targetUid: Int) =
+        remote.injectKey(keyCode, down, metaState, eventTime, targetUid)
+    override fun releaseAll(targetUid: Int) = remote.releaseAll(targetUid)
     override fun isAlive(): Boolean = remote.asBinder().isBinderAlive
 }
