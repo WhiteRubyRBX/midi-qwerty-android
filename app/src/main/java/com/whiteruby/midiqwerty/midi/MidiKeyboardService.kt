@@ -48,10 +48,28 @@ class MidiKeyboardService : Service() {
     private var running = false
     private var lastSummary = ""
     private val keyEngine = MidiKeyEngine { injector }
+    private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
+        handler.post {
+            injector = null
+            bound = false
+            retryBindAt = 0L
+            MidiRuntime.service("Shizuku voltou · reconectando o injetor")
+            bindInjector()
+        }
+    }
+    private val binderDeadListener = Shizuku.OnBinderDeadListener {
+        handler.post {
+            keyEngine.releaseAll()
+            injector = null
+            bound = false
+            retryBindAt = SystemClock.elapsedRealtime() + 1_000L
+            MidiRuntime.service("Servidor Shizuku caiu · aguardando reinicialização")
+        }
+    }
 
     private val userArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(this, KeyboardInjectionUserService::class.java))
-            .daemon(false).tag("midi-qwerty-injector").processNameSuffix("midi_qwerty_injector").version(4)
+            .daemon(true).tag("midi-qwerty-injector").processNameSuffix("midi_qwerty_injector").version(5)
     }
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -109,6 +127,14 @@ class MidiKeyboardService : Service() {
     private val scanLoop = object : Runnable {
         override fun run() {
             if (!running) return
+            val currentInjector = injector
+            if (currentInjector != null && !currentInjector.isAlive()) {
+                keyEngine.releaseAll()
+                injector = null
+                bound = false
+                retryBindAt = SystemClock.elapsedRealtime() + 1_000L
+                MidiRuntime.service("Conexão do injetor perdida · reconectando")
+            }
             bindInjector()
             scan()
             handler.postDelayed(this, 1_000L)
@@ -155,6 +181,8 @@ class MidiKeyboardService : Service() {
             )
             else -> startForeground(41, notification)
         }
+        Shizuku.addBinderReceivedListenerSticky(binderReceivedListener, handler)
+        Shizuku.addBinderDeadListener(binderDeadListener, handler)
         manager = getSystemService(MidiManager::class.java)
         manager?.registerDeviceCallback(callback, handler)
         bindInjector()
@@ -259,6 +287,8 @@ class MidiKeyboardService : Service() {
     override fun onDestroy() {
         running = false; handler.removeCallbacks(scanLoop); handler.removeCallbacks(bindTimeout); closeMidi()
         manager?.unregisterDeviceCallback(callback)
+        Shizuku.removeBinderReceivedListener(binderReceivedListener)
+        Shizuku.removeBinderDeadListener(binderDeadListener)
         if (bound && Shizuku.pingBinder()) {
             try { Shizuku.unbindUserService(userArgs, connection, true) } catch (_: Exception) {}
         }
