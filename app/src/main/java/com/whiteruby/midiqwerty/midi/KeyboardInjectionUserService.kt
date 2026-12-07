@@ -2,34 +2,62 @@ package com.whiteruby.midiqwerty.midi
 
 import android.os.Binder
 import android.os.SystemClock
-import android.view.InputDevice
-import android.view.InputEvent
 import android.view.KeyEvent
 import com.whiteruby.midiqwerty.ipc.IKeyInjectorService
 
 /**
- * Persistent shell-side keyboard injector hosted by Shizuku.
+ * Registers a real Android virtual keyboard from the Shizuku shell process.
  *
- * Inject globally into the currently focused window. Do not pin events to the
- * Roblox UID: that hidden overload is not consistently available across ROMs
- * and can silently prevent input from reaching the game.
+ * Unlike synthetic KeyEvents with deviceId=-1, VirtualKeyboard is registered
+ * as an input device, so games that listen for hardware keyboard input can
+ * receive the events even when no text field is focused.
  */
 class KeyboardInjectionUserService : IKeyInjectorService.Stub() {
-    private val inputManager: Any by lazy {
-        val c = Class.forName("android.hardware.input.InputManager")
-        c.getDeclaredMethod("getInstance").apply { isAccessible = true }.invoke(null)
-            ?: error("InputManager.getInstance() retornou null")
+    private val virtualKeyboard: Any by lazy { createVirtualKeyboard() }
+    private val sendVirtualKeyEvent by lazy {
+        virtualKeyboard.javaClass.getMethod(
+            "sendKeyEvent",
+            Class.forName("android.hardware.input.VirtualKeyEvent")
+        )
     }
+    private val downKeys = linkedSetOf<Int>()
 
-    private val injectMethod by lazy {
-        inputManager.javaClass.getMethod(
-            "injectInputEvent",
-            InputEvent::class.java,
-            Int::class.javaPrimitiveType
-        ).apply { isAccessible = true }
+    private fun createVirtualKeyboard(): Any {
+        val token = Binder.clearCallingIdentity()
+        try {
+            val inputManagerClass = Class.forName("android.hardware.input.InputManager")
+            val inputManager = inputManagerClass.getDeclaredMethod("getInstance")
+                .apply { isAccessible = true }.invoke(null)
+                ?: error("InputManager.getInstance() retornou null")
+
+            val configClass = Class.forName("android.hardware.input.VirtualKeyboardConfig")
+            val builderClass = Class.forName("android.hardware.input.VirtualKeyboardConfig\$Builder")
+            val builder = builderClass.getConstructor().newInstance()
+            builderClass.getMethod("setInputDeviceName", String::class.java)
+                .invoke(builder, "midi-qwerty Virtual Keyboard")
+            builderClass.getMethod("setVendorId", Int::class.javaPrimitiveType)
+                .invoke(builder, 0x18D1)
+            builderClass.getMethod("setProductId", Int::class.javaPrimitiveType)
+                .invoke(builder, 0x4EE7)
+            builderClass.getMethod("setLanguageTag", String::class.java)
+                .invoke(builder, "en-Latn-US")
+            builderClass.getMethod("setLayoutType", String::class.java)
+                .invoke(builder, "qwerty")
+            val config = builderClass.getMethod("build").invoke(builder)
+
+            return inputManagerClass.getMethod("createVirtualKeyboard", configClass)
+                .invoke(inputManager, config)
+                ?: error("Android não criou o teclado virtual")
+        } catch (e: Exception) {
+            val cause = e.cause ?: e
+            throw IllegalStateException(
+                "Não foi possível registrar o teclado virtual Android: ${cause.javaClass.simpleName}: ${cause.message}",
+                cause
+            )
+        } finally {
+            Binder.restoreCallingIdentity(token)
+        }
     }
-
-    private val downTimes = mutableMapOf<Int, Long>()
 
     @Synchronized
     override fun injectKey(
@@ -39,35 +67,26 @@ class KeyboardInjectionUserService : IKeyInjectorService.Stub() {
         eventTime: Long,
         targetUid: Int
     ): Boolean {
-        // targetUid is intentionally ignored. Global injection follows the
-        // currently focused window and also works when Roblox package lookup
-        // is unavailable on a particular Android/HyperOS build.
-        val now = maxOf(eventTime, SystemClock.uptimeMillis())
-        val downTime = downTimes[keyCode] ?: now
-        val event = KeyEvent(
-            downTime,
-            now,
-            if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP,
-            keyCode,
-            0,
-            metaState,
-            -1,
-            0,
-            KeyEvent.FLAG_FROM_SYSTEM,
-            InputDevice.SOURCE_KEYBOARD
-        )
-
         val token = Binder.clearCallingIdentity()
         try {
-            val accepted = injectMethod.invoke(inputManager, event, 0) as? Boolean ?: false
-            if (accepted) {
-                if (down) downTimes[keyCode] = downTime else downTimes.remove(keyCode)
-            }
-            return accepted
+            val eventClass = Class.forName("android.hardware.input.VirtualKeyEvent")
+            val builderClass = Class.forName("android.hardware.input.VirtualKeyEvent\$Builder")
+            val builder = builderClass.getConstructor().newInstance()
+            builderClass.getMethod("setAction", Int::class.javaPrimitiveType)
+                .invoke(builder, if (down) 0 else 1)
+            builderClass.getMethod("setKeyCode", Int::class.javaPrimitiveType)
+                .invoke(builder, keyCode)
+            builderClass.getMethod("setEventTimeNanos", Long::class.javaPrimitiveType)
+                .invoke(builder, SystemClock.elapsedRealtimeNanos())
+            val event = builderClass.getMethod("build").invoke(builder)
+            sendVirtualKeyEvent.invoke(virtualKeyboard, event)
+
+            if (down) downKeys.add(keyCode) else downKeys.remove(keyCode)
+            return true
         } catch (e: Exception) {
             val cause = e.cause ?: e
             throw IllegalStateException(
-                "Falha na injeção global da tecla $keyCode: ${cause.javaClass.simpleName}: ${cause.message}",
+                "Falha ao enviar tecla pelo teclado virtual (keyCode=$keyCode): ${cause.javaClass.simpleName}: ${cause.message}",
                 cause
             )
         } finally {
@@ -77,13 +96,13 @@ class KeyboardInjectionUserService : IKeyInjectorService.Stub() {
 
     @Synchronized
     override fun releaseAll(targetUid: Int) {
-        downTimes.toMap().forEach { (key, _) ->
+        downKeys.toList().forEach { key ->
             try {
                 injectKey(key, false, 0, SystemClock.uptimeMillis(), targetUid)
             } catch (_: Exception) {
             }
         }
-        downTimes.clear()
+        downKeys.clear()
     }
 
     override fun getProcessUid(): Int = android.os.Process.myUid()
