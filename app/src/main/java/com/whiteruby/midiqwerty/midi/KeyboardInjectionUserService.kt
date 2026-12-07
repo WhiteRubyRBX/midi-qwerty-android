@@ -22,11 +22,12 @@ class KeyboardInjectionUserService : IKeyInjectorService.Stub() {
 
     @Synchronized
     override fun injectKey(keyCode: Int, down: Boolean, metaState: Int, eventTime: Long, targetUid: Int): Boolean {
+        require(targetUid >= 0) { "UID do Roblox não encontrado; injeção global bloqueada por segurança" }
         val now = maxOf(eventTime, SystemClock.uptimeMillis())
         val downTime = if (down) downTimes[keyCode] ?: now else downTimes[keyCode] ?: now
         val event = KeyEvent(downTime, now,
             if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP,
-            keyCode, 0, metaState, KeyEvent.VIRTUAL_KEYBOARD, 0,
+            keyCode, 0, metaState, -1, 0,
             KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD)
         val token = Binder.clearCallingIdentity()
         try {
