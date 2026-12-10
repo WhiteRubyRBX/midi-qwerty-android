@@ -21,6 +21,8 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import com.whiteruby.midiqwerty.ipc.IKeyInjectorService
+import com.whiteruby.midiqwerty.injection.KeyboardInjector
+import com.whiteruby.midiqwerty.injection.ShizukuKeyboardInjector
 import rikka.shizuku.Shizuku
 
 class MidiKeyboardService : Service() {
@@ -31,7 +33,8 @@ class MidiKeyboardService : Service() {
     private var output: MidiOutputPort? = null
     private var openingId: Int? = null
     private var openingAt = 0L
-    private var injector: IKeyInjectorService? = null
+    private var openingToken = 0L
+    private var injector: KeyboardInjector? = null
     // "bound" means a bind request is outstanding, not that the remote service is ready.
     private var bound = false
     private var retryBindAt = 0L
@@ -55,10 +58,10 @@ class MidiKeyboardService : Service() {
             handler.removeCallbacks(bindTimeout)
             try {
                 if (!binder.isBinderAlive) error("Binder remoto já está encerrado")
-                val candidate = IKeyInjectorService.Stub.asInterface(binder)
+                val remote = IKeyInjectorService.Stub.asInterface(binder)
                     ?: error("Binder incompatível com IKeyInjectorService")
-                val uid = candidate.processUid
-                injector = candidate
+                val uid = remote.processUid
+                injector = ShizukuKeyboardInjector(remote)
                 bound = true
                 retryBindAt = 0L
                 MidiRuntime.service(if (uid == 0 || uid == 2000)
@@ -188,6 +191,7 @@ class MidiKeyboardService : Service() {
         val midi = manager ?: run { MidiRuntime.midi("Serviço MIDI do Android indisponível"); return }
         if (openingId != null) {
             if (SystemClock.elapsedRealtime() - openingAt < 5_000L) return
+            openingToken++
             openingId = null; openingAt = 0L
             MidiRuntime.midi("Timeout abrindo MIDI · nova tentativa")
         }
@@ -213,9 +217,13 @@ class MidiKeyboardService : Service() {
             return
         }
         val info = devices[index]
+        val token = ++openingToken
         openingId = info.id; openingAt = SystemClock.elapsedRealtime()
         manager?.openDevice(info, { opened ->
-            if (!running || openingId != info.id) { opened?.close(); return@openDevice }
+            if (!running || openingToken != token || openingId != info.id) {
+                opened?.close()
+                return@openDevice
+            }
             if (opened == null) {
                 openingId = null; openingAt = 0L; openNext(devices, index + 1); return@openDevice
             }
@@ -231,7 +239,7 @@ class MidiKeyboardService : Service() {
                 MidiRuntime.service(if (injector != null) "Piano conectado · QWERTY ativo" else "Piano conectado · aguardando Shizuku")
                 lastSummary = name(info)
             } catch (e: Exception) {
-                port.close(); opened.close(); openingId = null; openingAt = 0L
+                port.close(); opened.close(); openingToken++; openingId = null; openingAt = 0L
                 MidiRuntime.midi("Erro na porta MIDI: " + e.javaClass.simpleName)
             }
         }, handler)
@@ -245,7 +253,7 @@ class MidiKeyboardService : Service() {
         try { output?.disconnect(receiver) } catch (_: Exception) {}
         try { output?.close() } catch (_: Exception) {}
         try { device?.close() } catch (_: Exception) {}
-        output = null; device = null; openingId = null; openingAt = 0L
+        output = null; device = null; openingToken++; openingId = null; openingAt = 0L
     }
 
     override fun onDestroy() {

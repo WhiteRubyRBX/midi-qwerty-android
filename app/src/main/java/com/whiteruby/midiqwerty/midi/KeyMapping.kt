@@ -16,7 +16,7 @@ data class KeySpec(val keyCode: Int, val modifierKeyCode: Int? = null, val chara
 object KeyMapping {
     const val LOW_NOTES = "trewq0987654321"
     const val LETTER_NOTE_MAP = "1!2@34\$5%6^78*9(0qQwWeErtTyYuiIoOpPasSdDfgGhHjJklLzZxcCvVbBnm"
-    const val HIGH_NOTES = "yuiopasdfghjk"
+    const val HIGH_NOTES = "yuiopasdfghj"
     const val VELOCITIES = "1234567890qwertyuiopasdfghjklzxc"
     private val velocityList = intArrayOf(4,8,12,16,20,24,28,32,36,40,44,48,52,56,60,64,68,72,76,80,84,88,92,96,100,104,108,112,116,120,124,127)
 

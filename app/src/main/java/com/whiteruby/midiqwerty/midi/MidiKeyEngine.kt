@@ -1,82 +1,137 @@
 package com.whiteruby.midiqwerty.midi
+
 import android.os.SystemClock
 import android.view.KeyEvent
-import com.whiteruby.midiqwerty.ipc.IKeyInjectorService
+import com.whiteruby.midiqwerty.injection.KeyboardInjector
 
-class MidiKeyEngine(private val injector: () -> IKeyInjectorService?) {
+class MidiKeyEngine(private val injector: () -> KeyboardInjector?) {
     private val active = mutableMapOf<Int, KeySpec>()
     private val held = mutableMapOf<KeySpec, Int>()
+    private val modifiers = ModifierManager(::inject)
     private var sustain = false
 
-    @Synchronized fun noteOn(note: Int, velocity: Int) {
-        if (velocity <= 0) { noteOff(note); return }
+    @Synchronized
+    fun noteOn(note: Int, velocity: Int) {
+        if (velocity <= 0) {
+            noteOff(note)
+            return
+        }
+
         releaseNote(note)
+
         val key = KeyMapping.forMidiNote(note)
-        if (key == null) { MidiRuntime.event("Nota MIDI $note fora do mapa (21–108)"); return }
-        tap(KeyMapping.forVelocity(velocity))
-        active[note] = key
+        if (key == null) {
+            MidiRuntime.event("Nota MIDI $note fora do mapa (21–108)")
+            return
+        }
+
+        // Velocity is an additional short keypress. A failure here must not
+        // prevent the actual note from being sent.
+        if (!tap(KeyMapping.forVelocity(velocity))) {
+            MidiRuntime.service("Não foi possível enviar a tecla de velocity")
+        }
+
         val count = held[key] ?: 0
+        if (count == 0 && !press(key)) {
+            MidiRuntime.event("Falha ao enviar ${key.label} · verifique o Shizuku")
+            return
+        }
+
         held[key] = count + 1
-        if (count == 0) press(key)
-        MidiRuntime.event("Nota recebida: MIDI $note → ${key.label} · velocity $velocity")
+        active[note] = key
+        MidiRuntime.event("MIDI $note → ${key.label} · velocity $velocity")
     }
 
-    @Synchronized fun noteOff(note: Int) { releaseNote(note) }
+    @Synchronized
+    fun noteOff(note: Int) {
+        releaseNote(note)
+    }
 
-    @Synchronized fun setSustain(value: Int) {
+    @Synchronized
+    fun setSustain(value: Int) {
         val down = value >= 64
         if (down == sustain) return
+
         sustain = down
         val space = KeySpec(KeyEvent.KEYCODE_SPACE, null, ' ')
         if (down) press(space) else release(space)
         MidiRuntime.event(if (down) "Sustain · espaço pressionado" else "Sustain · espaço liberado")
     }
 
-    @Synchronized fun releaseAll() {
-        held.keys.toList().forEach { release(it) }
-        held.clear(); active.clear()
-        if (sustain) release(KeySpec(KeyEvent.KEYCODE_SPACE, null, ' '))
+    @Synchronized
+    fun releaseAll() {
+        held.keys.toList().forEach(::release)
+        held.clear()
+        active.clear()
+        modifiers.releaseAll()
+
+        if (sustain) {
+            release(KeySpec(KeyEvent.KEYCODE_SPACE, null, ' '))
+        }
         sustain = false
     }
 
     private fun releaseNote(note: Int) {
         val key = active.remove(note) ?: return
         val count = (held[key] ?: 1) - 1
-        if (count <= 0) { held.remove(key); release(key) } else held[key] = count
+
+        if (count <= 0) {
+            held.remove(key)
+            release(key)
+        } else {
+            held[key] = count
+        }
+
         MidiRuntime.event("Nota liberada: MIDI $note · ${key.label}")
     }
 
-    // Keep modifiers held for the complete key press, not just until KeyDown.
-    private fun press(spec: KeySpec) {
+    private fun press(spec: KeySpec): Boolean {
         val modifier = spec.modifierKeyCode
-        if (modifier != null) inject(modifier, true)
-        inject(spec.keyCode, true)
+        if (modifier != null && !modifiers.acquire(modifier)) return false
+
+        if (inject(spec.keyCode, true)) return true
+
+        modifier?.let { modifiers.release(it) }
+        return false
     }
 
-    private fun release(spec: KeySpec) {
-        inject(spec.keyCode, false)
-        spec.modifierKeyCode?.let { inject(it, false) }
+    private fun release(spec: KeySpec): Boolean {
+        val keyReleased = inject(spec.keyCode, false)
+        val modifierReleased = spec.modifierKeyCode?.let(modifiers::release) ?: true
+        return keyReleased && modifierReleased
     }
 
-    private fun tap(spec: KeySpec) {
+    private fun tap(spec: KeySpec): Boolean {
         val modifier = spec.modifierKeyCode
-        if (modifier != null) inject(modifier, true)
-        inject(spec.keyCode, true)
-        inject(spec.keyCode, false)
-        if (modifier != null) inject(modifier, false)
+        if (modifier != null && !modifiers.acquire(modifier)) return false
+
+        val keyDown = inject(spec.keyCode, true)
+        val keyUp = if (keyDown) inject(spec.keyCode, false) else false
+        val modifierUp = modifier?.let(modifiers::release) ?: true
+        return keyDown && keyUp && modifierUp
     }
 
-    private fun inject(code: Int, down: Boolean) {
-        try {
+    private fun inject(code: Int, down: Boolean): Boolean {
+        return try {
             val service = injector()
             if (service == null) {
-                MidiRuntime.service("Nota recebida, mas Shizuku/injetor não está conectado")
-                return
+                MidiRuntime.service("MIDI recebido, mas o injetor Shizuku não está conectado")
+                false
+            } else {
+                val accepted = service.injectKey(code, down, 0, SystemClock.uptimeMillis())
+                if (!accepted) {
+                    MidiRuntime.service(
+                        "Android recusou KeyEvent $code (${if (down) "DOWN" else "UP"})"
+                    )
+                }
+                accepted
             }
-            val accepted = service.injectKey(code, down, 0, SystemClock.uptimeMillis())
-            if (!accepted) MidiRuntime.service("Android recusou KeyEvent $code (${if (down) "DOWN" else "UP"})")
         } catch (e: Exception) {
-            MidiRuntime.service("Erro injetando tecla: ${e.cause?.javaClass?.simpleName ?: e.javaClass.simpleName}: ${e.cause?.message ?: e.message}")
+            val cause = e.cause ?: e
+            MidiRuntime.service(
+                "Erro ao injetar tecla: ${cause.javaClass.simpleName}: ${cause.message}"
+            )
+            false
         }
     }
 }
