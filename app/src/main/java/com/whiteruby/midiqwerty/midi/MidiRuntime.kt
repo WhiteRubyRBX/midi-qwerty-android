@@ -8,6 +8,9 @@ import java.util.Date
 import java.util.Locale
 
 object MidiRuntime {
+    private const val MAX_LOG_CHARS = 160_000
+    private const val TRIMMED_LOG_CHARS = 120_000
+
     private val _serviceStatus = MutableStateFlow("Parado")
     val serviceStatus = _serviceStatus.asStateFlow()
     private val _midiStatus = MutableStateFlow("Nenhum piano MIDI detectado")
@@ -25,9 +28,9 @@ object MidiRuntime {
         synchronized(logLock) {
             val timestamp = formatter.format(Date())
             val line = "[$timestamp] [$tag] $message"
+            appendLine(line)
             Log.i("MidiQwerty", line)
-            logBuffer.append(line).append('\n')
-            _sessionLog.value = logBuffer.toString()
+            publishLog()
         }
     }
 
@@ -35,13 +38,15 @@ object MidiRuntime {
         synchronized(logLock) {
             val timestamp = formatter.format(Date())
             val header = "[$timestamp] [ERROR/$tag] $message"
+            appendLine(header)
             Log.e("MidiQwerty", header, throwable)
-            logBuffer.append(header).append('\n')
             if (throwable != null) {
-                val stack = Log.getStackTraceString(throwable)
-                if (stack.isNotBlank()) logBuffer.append(stack).append('\n')
+                Log.getStackTraceString(throwable)
+                    .lineSequence()
+                    .filter(String::isNotBlank)
+                    .forEach(::appendLine)
             }
-            _sessionLog.value = logBuffer.toString()
+            publishLog()
         }
     }
 
@@ -65,5 +70,19 @@ object MidiRuntime {
     internal fun event(value: String) {
         _lastEvent.value = value
         log("MIDI_EVENT", value)
+    }
+
+    private fun appendLine(line: String) {
+        logBuffer.append(line).append('\n')
+        if (logBuffer.length > MAX_LOG_CHARS) {
+            val firstCompleteLine = logBuffer.indexOf("\n", logBuffer.length - TRIMMED_LOG_CHARS)
+            val removeUntil = if (firstCompleteLine >= 0) firstCompleteLine + 1
+            else logBuffer.length - TRIMMED_LOG_CHARS
+            logBuffer.delete(0, removeUntil)
+        }
+    }
+
+    private fun publishLog() {
+        _sessionLog.value = logBuffer.toString()
     }
 }
