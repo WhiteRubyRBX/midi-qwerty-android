@@ -8,7 +8,6 @@
 #include <sys/time.h>
 #include <sys/ioctl.h>
 
-
 /* Translate Android KeyEvent codes into Linux evdev codes. */
 static int android_to_linux_key(int code) {
     static const int letters[26] = {
@@ -30,6 +29,19 @@ static int android_to_linux_key(int code) {
     }
 }
 
+/* Some Android kernels expose uinput at /dev/input/uinput instead. */
+static int open_uinput_device(void) {
+    const char *paths[] = { "/dev/uinput", "/dev/input/uinput" };
+    int last_error = ENOENT;
+    for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); ++i) {
+        int fd = open(paths[i], O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+        if (fd >= 0) return fd;
+        last_error = errno;
+        if (last_error != ENOENT && last_error != ENODEV) break;
+    }
+    return -last_error;
+}
+
 static int write_event(int fd, unsigned short type, unsigned short code, int value) {
     struct input_event ev;
     memset(&ev, 0, sizeof(ev));
@@ -47,14 +59,12 @@ JNIEXPORT jint JNICALL
 Java_com_whiteruby_midiqwerty_midi_KeyboardInjectionUserService_00024NativeUInput_nativeCreateKeyboard(
         JNIEnv *env, jobject thiz) {
     (void)env; (void)thiz;
-    int fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
-    if (fd < 0) return -errno;
+    int fd = open_uinput_device();
+    if (fd < 0) return fd;
 
     if (ioctl(fd, UI_SET_EVBIT, EV_KEY) < 0) { int e = errno; close(fd); return -e; }
     if (ioctl(fd, UI_SET_EVBIT, EV_SYN) < 0) { int e = errno; close(fd); return -e; }
 
-    /* Advertise the Linux key range. Android will classify this as a keyboard
-       and the app's MIDI mapping only emits the subset it actually uses. */
     for (int key = 1; key <= KEY_MAX; ++key) {
         if (ioctl(fd, UI_SET_KEYBIT, key) < 0) { int e = errno; close(fd); return -e; }
     }
