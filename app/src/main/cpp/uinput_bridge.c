@@ -37,7 +37,6 @@ static int open_uinput_device(void) {
         int fd = open(paths[i], O_WRONLY | O_NONBLOCK | O_CLOEXEC);
         if (fd >= 0) return fd;
         last_error = errno;
-        if (last_error != ENOENT && last_error != ENODEV) break;
     }
     return -last_error;
 }
