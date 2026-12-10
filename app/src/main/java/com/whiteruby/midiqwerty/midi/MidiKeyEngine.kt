@@ -180,5 +180,6 @@ class MidiKeyEngine(
                 }
             }
         }
+        return true
     }
 }
