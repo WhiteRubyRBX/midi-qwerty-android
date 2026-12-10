@@ -45,8 +45,7 @@ class MidiKeyEngine(
         }
 
         val uid = targetUid()
-        if (lastVelocity != velocity) {
-            sendVelocity(output, velocity, uid)
+        if (lastVelocity != velocity && sendVelocity(output, velocity, uid)) {
             lastVelocity = velocity
         }
 
@@ -155,8 +154,8 @@ class MidiKeyEngine(
         }
     }
 
-    private fun sendVelocity(output: KeyboardInjector, velocity: Int, uid: Int) {
-        val spec = KeyMapping.forVelocity(velocity) ?: return
+    private fun sendVelocity(output: KeyboardInjector, velocity: Int, uid: Int): Boolean {
+        val spec = KeyMapping.forVelocity(velocity) ?: return false
         val modifier = KeyEvent.KEYCODE_ALT_LEFT
         val meta = KeyEvent.META_ALT_ON
         var modifierPressed = false
@@ -173,6 +172,7 @@ class MidiKeyEngine(
             }
         } catch (e: Exception) {
             MidiRuntime.service("Velocity $velocity não enviada: ${e.cause?.message ?: e.message}")
+            return false
         } finally {
             if (modifierPressed) {
                 runCatching {
