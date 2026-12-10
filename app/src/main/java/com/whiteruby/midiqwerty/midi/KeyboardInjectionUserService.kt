@@ -123,15 +123,38 @@ class KeyboardInjectionUserService : IKeyInjectorService.Stub() {
 
     @Synchronized
     override fun releaseAll(targetUid: Int) {
-        downKeys.toList().forEach { key ->
-            try {
-                val fd = uinputFd
-                if (fd >= 0) NativeUInput.nativeSendKey(fd, key, false)
-            } catch (e: Exception) {
-                MidiRuntime.error("UINPUT_RELEASE", "Falha ao liberar keyCode=$key", e)
+        val token = Binder.clearCallingIdentity()
+        try {
+            val fd = uinputFd
+            var resetDevice = false
+            downKeys.toList().forEach { key ->
+                if (fd >= 0) {
+                    val result = runCatching {
+                        NativeUInput.nativeSendKey(fd, key, false)
+                    }.getOrElse {
+                        MidiRuntime.error("UINPUT_RELEASE", "Falha ao liberar keyCode=$key", it)
+                        resetDevice = true
+                        0
+                    }
+                    if (result != 0) {
+                        MidiRuntime.error("UINPUT_RELEASE", "KEY_UP falhou keyCode=$key errno=${-result}")
+                        resetDevice = true
+                    }
+                }
             }
+            downKeys.clear()
+
+            // If any KEY_UP failed, destroy the virtual device. Kernel teardown releases
+            // its remaining pressed state instead of leaving a key stuck across sessions.
+            if (resetDevice && uinputFd >= 0) {
+                val oldFd = uinputFd
+                uinputFd = -1
+                val result = NativeUInput.nativeDestroyKeyboard(oldFd)
+                MidiRuntime.log("UINPUT", "Dispositivo recriado após falha de liberação · fd=$oldFd · resultado=$result")
+            }
+        } finally {
+            Binder.restoreCallingIdentity(token)
         }
-        downKeys.clear()
     }
 
     @Synchronized
